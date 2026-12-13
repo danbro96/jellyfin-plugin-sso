@@ -103,17 +103,7 @@ authentik supports RBAC, but is slightly more complicated to configure than Auth
 
 To do this, we:
 
-- create a **Custom Property Mapping**
-
-  ![image](img/authentik-config-01.jpg)
-
-- Create a **Scope Mapping**
-
-  ![image](img/authentik-config-02.jpg)
-
-- Assign the following attributes:
-
-  ![image](img/authentik-config-03.jpg)
+- Under **Customization → Property Mappings**, create a **Scope Mapping** with these attributes:
 
   ```yaml
   # A nice, human readable name
@@ -131,15 +121,9 @@ To do this, we:
 
 Now we can add this property mapping to authentik's Jellyfin OAuth provider:
 
-- Navigate to `Applications/providers`
-
-  ![image](img/authentik-config-04.jpg)
-
-- Edit / Update your Jellyfin OAuth provider
+- Under **Applications → Providers**, edit your Jellyfin OAuth provider.
 - Verify your **"Redirect URIs/Origins (RegEx)"** follows the format: `https://domain.tld/sso/OID/redirect/Authentik`.
 - Under **"Advanced Protocol Settings"**, add the **Group Membership** Scope
-
-  ![image](img/authentik-config-05.jpg)
 
 ### Jellyfin's Config
 

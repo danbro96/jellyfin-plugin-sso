@@ -75,34 +75,143 @@ See [Contributing](#contributing) for instructions on how to build from source.
 
 ## Examples
 
-### Creating A Login Button On The Main Page
+### Login page buttons
 
-In the Jellyfin administration UI, under "General", there is a "Branding" section. In that section, add the following code in the "Login disclaimer" block (replacing `PROVIDER_NAME` and the domain):
+Both fields are under Dashboard → Branding. The "Login disclaimer" is rendered as Markdown, so keep the HTML free of blank lines, and use forms rather than links: Jellyfin opens links in the disclaimer in a new tab. Replace `PROVIDER_NAME` with your provider's name. If Jellyfin runs under a base URL, prefix the paths with it.
+
+To add an SSO button under Jellyfin's own login form, put this in "Login disclaimer":
 
 ```html
-<form action="https://jellyfin.example.com/sso/OID/start/PROVIDER_NAME">
-  <button class="raised block emby-button button-submit">
+<form action="/sso/OID/start/PROVIDER_NAME" method="get">
+  <button type="submit" class="raised block emby-button button-submit">
     Sign in with SSO
   </button>
 </form>
 ```
 
-Then, add the following code in the "Custom CSS code" section:
+and this in "Custom CSS code":
 
 ```css
-a.raised.emby-button {
-  padding: 0.9em 1em;
-  color: inherit !important;
-}
-
-.disclaimerContainer {
-  display: block;
+.loginDisclaimerContainer,
+.loginDisclaimer {
+  width: 100%;
+  margin: 0;
 }
 ```
 
-![screenshot of the configuration page with the same code](img/custom-button.png)
+### SSO-only login page
 
-For more information, refer to [issue #16](https://github.com/9p4/jellyfin-plugin-sso/issues/16).
+This login page offers SSO, an "Enter a TV code" button for [Quick Connect](#android-tv-and-other-quick-connect-clients), and a "Local account" link that opens Jellyfin's own form for local users such as the admin.
+
+"Login disclaimer":
+
+<!-- prettier-ignore -->
+```html
+<div class="sso-actions">
+<form action="/sso/OID/start/PROVIDER_NAME" method="get"><button type="submit" class="sso-primary">Sign in with SSO</button></form>
+<form class="sso-tv" action="/sso/OID/start/PROVIDER_NAME" method="get"><input type="hidden" name="quickConnect" value="true"><button type="submit">Enter a TV code</button></form>
+<p class="sso-hint">On the TV, choose Quick Connect. Then tap “Enter a TV code” on your phone.</p>
+<input type="checkbox" id="local-login"><label for="local-login" class="sso-local">Local account</label>
+</div>
+```
+
+"Custom CSS code":
+
+```css
+#loginPage .padded-bottom-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+#loginPage .readOnlyContent {
+  order: -1;
+  width: 100%;
+  max-width: 24em;
+  margin: 0 !important;
+}
+#loginPage .manualLoginForm {
+  width: 100%;
+  max-width: 24em;
+  margin-top: 1em;
+}
+.loginDisclaimerContainer,
+.loginDisclaimer {
+  width: 100%;
+  margin: 0;
+}
+
+#loginPage .visualLoginForm,
+#loginPage .manualLoginForm,
+#loginPage .sectionTitle,
+#loginPage .checkboxContainer,
+#loginPage .btnCancel,
+#loginPage .btnManual,
+#loginPage .btnQuick,
+#loginPage .btnForgotPassword,
+#loginPage .btnSelectServer,
+#local-login {
+  display: none !important;
+}
+#loginPage:has(#local-login:checked) .manualLoginForm {
+  display: block !important;
+}
+
+.sso-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75em;
+  text-align: center;
+}
+.sso-actions form {
+  margin: 0;
+}
+.sso-actions button {
+  width: 100%;
+  padding: 0.9em;
+  border: 0;
+  border-radius: 0.3em;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+}
+.sso-actions button:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+.sso-actions .sso-primary {
+  background: #00a4dc;
+  color: #fff;
+  font-size: 1.1em;
+}
+.sso-actions .sso-primary:hover {
+  background: #0b8fc2;
+}
+.sso-hint,
+.sso-local {
+  font-size: 0.85em;
+  opacity: 0.6;
+}
+.sso-hint {
+  margin: 0;
+}
+.sso-local {
+  margin-top: 1.5em;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.layout-tv #loginPage .btnQuick:not(.hide) {
+  display: block !important;
+  margin: 0 0 0.75em;
+}
+.layout-tv .sso-tv,
+.layout-tv .sso-hint {
+  display: none;
+}
+```
+
+The last two rules apply in Jellyfin's TV layout: the TV shows "Use Quick Connect" instead of the phone-side button. To preview it in a browser, set Settings → Display → Display mode to TV and sign out.
 
 ### Android TV and other Quick Connect clients
 
@@ -115,14 +224,7 @@ Native TV apps cannot open the provider's sign-in page. Sign them in from a phon
 
 The sign-in must finish within 5 minutes, in the browser that started it. A wrong code can be retried twice. To sign a TV out, remove it under Dashboard → Devices.
 
-To offer this on the login page, add a second form to the "Login disclaimer":
-
-```html
-<form action="https://jellyfin.example.com/sso/OID/start/PROVIDER_NAME">
-  <input type="hidden" name="quickConnect" value="true" />
-  <button class="raised block emby-button">Sign in a TV with SSO</button>
-</form>
-```
+The [SSO-only login page](#sso-only-login-page) has an "Enter a TV code" button that starts this flow.
 
 ### SAML
 
