@@ -5,23 +5,20 @@ namespace SSO_Auth.Tests;
 public class CallbackPathTests
 {
     [Theory]
-    [InlineData("/sso/OID/start/authentik", true)]
-    [InlineData("/SSO/OID/Start/authentik", true)]
-    [InlineData("/sso/OID/p/authentik", false)]
-    [InlineData("/sso/SAML/start/okta", true)]
-    [InlineData("/sso/SAML/p/okta", false)]
-    public void LoginFollowsTheRequestedPath(string requestPath, bool expected)
+    [InlineData("/sso/OID/start/x", false, "/sso/OID/redirect/x")]
+    [InlineData("/sso/OID/p/x", false, "/sso/OID/r/x")]
+    [InlineData("/sso/OID/p/x", true, "/sso/OID/redirect/x")]
+    public void OidCallbackPath(string requestPath, bool isLinking, string expected)
     {
-        Assert.Equal(expected, SSOController.UsesDescriptiveCallbackPath(requestPath, isLinking: false));
+        Assert.Equal(expected, SSOController.OidCallbackPath("x", requestPath, isLinking));
     }
 
     [Theory]
-    [InlineData("/sso/OID/start/authentik")]
-    [InlineData("/sso/OID/p/authentik")]
-    [InlineData("/sso/SAML/start/okta")]
-    [InlineData("/sso/SAML/p/okta")]
-    public void LinkingAlwaysUsesTheDescriptivePath(string requestPath)
+    [InlineData("/sso/SAML/start/x", false, "/sso/SAML/post/x")]
+    [InlineData("/sso/SAML/p/x", false, "/sso/SAML/p/x")]
+    [InlineData("/sso/SAML/p/x", true, "/sso/SAML/post/x")]
+    public void SamlCallbackPath(string requestPath, bool isLinking, string expected)
     {
-        Assert.True(SSOController.UsesDescriptiveCallbackPath(requestPath, isLinking: true));
+        Assert.Equal(expected, SSOController.SamlCallbackPath("x", requestPath, isLinking));
     }
 }

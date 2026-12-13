@@ -243,8 +243,7 @@ public class SSOController : ControllerBase
 
         if (config.Enabled)
         {
-            bool newPath = UsesDescriptiveCallbackPath(Request.Path.Value, isLinking);
-            string redirectUri = GetRequestBase(config.SchemeOverride, config.PortOverride) + $"/sso/OID/{(newPath ? "redirect" : "r")}/" + provider;
+            string redirectUri = GetRequestBase(config.SchemeOverride, config.PortOverride) + OidCallbackPath(provider, Request.Path.Value, isLinking);
 
             var options = new OidcClientOptions
             {
@@ -515,8 +514,7 @@ public class SSOController : ControllerBase
 
         if (config.Enabled)
         {
-            bool newPath = UsesDescriptiveCallbackPath(Request.Path.Value, isLinking);
-            string redirectUri = GetRequestBase(config.SchemeOverride, config.PortOverride) + $"/sso/SAML/{(newPath ? "post" : "p")}/" + provider;
+            string redirectUri = GetRequestBase(config.SchemeOverride, config.PortOverride) + SamlCallbackPath(provider, Request.Path.Value, isLinking);
             string relayState = null;
             if (isLinking)
             {
@@ -1143,12 +1141,31 @@ public class SSOController : ControllerBase
     }
 
     /// <summary>
-    /// Linking always calls back on redirect/post; login on /p/ keeps r/p, which older provider registrations allow.
+    /// Gets the OpenID callback path sent to the provider.
     /// </summary>
+    /// <param name="provider">The provider name.</param>
     /// <param name="requestPath">The challenge request path.</param>
     /// <param name="isLinking">Whether the challenge links an account.</param>
-    /// <returns>True for redirect/post.</returns>
-    internal static bool UsesDescriptiveCallbackPath(string requestPath, bool isLinking)
+    /// <returns>The callback path.</returns>
+    internal static string OidCallbackPath(string provider, string requestPath, bool isLinking)
+    {
+        return $"/sso/OID/{(UsesDescriptiveCallbackPath(requestPath, isLinking) ? "redirect" : "r")}/{provider}";
+    }
+
+    /// <summary>
+    /// Gets the SAML callback path sent to the provider.
+    /// </summary>
+    /// <param name="provider">The provider name.</param>
+    /// <param name="requestPath">The challenge request path.</param>
+    /// <param name="isLinking">Whether the challenge links an account.</param>
+    /// <returns>The callback path.</returns>
+    internal static string SamlCallbackPath(string provider, string requestPath, bool isLinking)
+    {
+        return $"/sso/SAML/{(UsesDescriptiveCallbackPath(requestPath, isLinking) ? "post" : "p")}/{provider}";
+    }
+
+    // Linking always uses redirect/post; login on /p/ keeps r/p, which older provider registrations allow.
+    private static bool UsesDescriptiveCallbackPath(string requestPath, bool isLinking)
     {
         return isLinking || requestPath.Contains("/start/", StringComparison.InvariantCultureIgnoreCase);
     }
