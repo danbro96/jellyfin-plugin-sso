@@ -22,35 +22,37 @@
 </a>
 </p>
 
-> **Fork notice.** This is a community fork of the archived [`9p4/jellyfin-plugin-sso`](https://github.com/9p4/jellyfin-plugin-sso), maintained by [@danbro96](https://github.com/danbro96). It adds a fix for the **native Jellyfin app (Android) login hang**: the device id is resolved via the `NativeShell` bridge and credentials are written without the hidden-iframe busy-wait, and callback errors are surfaced instead of hanging silently. It also signs in TVs and other [Quick Connect clients](#android-tv-and-other-quick-connect-clients) from the OpenID flow. Install via this repo's plugin manifest — see [Releases](https://github.com/danbro96/jellyfin-plugin-sso/releases). Full credit for the plugin goes to the original authors.
+> **Fork notice.** This is a community fork of the archived [`9p4/jellyfin-plugin-sso`](https://github.com/9p4/jellyfin-plugin-sso), maintained by [@danbro96](https://github.com/danbro96). It targets Jellyfin 12 / .NET 10, fixes the **native Jellyfin app (Android) login hang** (the device id is resolved via the `NativeShell` bridge, credentials are written without the hidden-iframe busy-wait, and callback errors are surfaced instead of hanging), hardens OpenID login state handling, and signs in TVs and other [Quick Connect clients](#android-tv-and-other-quick-connect-clients) from the OpenID flow. See [Releases](https://github.com/danbro96/jellyfin-plugin-sso/releases) for the changelog. Full credit for the plugin goes to the original authors.
 
-This plugin allows users to sign in through an SSO provider (such as Google, Microsoft, or your own provider). This enables one-click signin.
+This plugin allows users to sign in through an SSO provider (such as Google, Microsoft, or your own provider). This enables one-click sign-in.
 
 https://user-images.githubusercontent.com/17993169/149681516-f93b43f5-fa5c-4c1f-a909-e5414878a864.mp4
 
 Existing users may link new SSO accounts, or remove existing links using self-service at `/SSOViews/linking`.
 
-## Current State:
+## Current State
 
 PRs are welcome to improve the code.
 
-Admin configuration is available in the Jellyfin dashboard, added upstream by [strazto](https://github.com/strazto) in PR [#18](https://github.com/9p4/jellyfin-plugin-sso/pull/18) and [#27](https://github.com/9p4/jellyfin-plugin-sso/pull/27).
+Configure providers on the plugin's settings page in the Jellyfin dashboard (Dashboard → Plugins), or through the [API](#api-endpoints).
 
-**The 5.x release line targets Jellyfin 12. For Jellyfin 10.11 use the 4.x releases; [for older servers (>=10.8)](https://github.com/9p4/jellyfin-plugin-sso/issues/3) use earlier releases. Works on the Web UI or clients supporting [Quick Connect](https://jellyfin.org/docs/general/server/quick-connect).**
+**The 5.x release line targets Jellyfin 12. For Jellyfin 10.11 use the 4.x releases; [for older servers (>=10.8)](https://github.com/9p4/jellyfin-plugin-sso/issues/3) use earlier releases.**
+
+Sign-in runs in the web UI, which includes the Android app. Native apps such as Android TV sign in with [Quick Connect from the OpenID flow](#android-tv-and-other-quick-connect-clients).
 
 **This README reflects the branch it is currently on! Switch tags to view version-specific documentation!**
 
-## Tested Providers
+## Providers
 
-[Find provider specific documentation in providers.md](providers.md)
+[Find provider-specific documentation in providers.md](providers.md).
+
+This fork is tested with **authentik**. Upstream reported the following as working; they are not tested in this fork:
 
 - Authelia
-- authentik
-- Keycloak
-  - OIDC & SAML
+- Keycloak (OIDC & SAML)
 - Pocket ID
 - Kanidm
-- Google OpenID: Works, but usernames are all numeric
+- Google OpenID: works, but usernames are all numeric
 
 ## Supported Protocols
 
@@ -135,35 +137,35 @@ To offer this on the login page, add a second form to the "Login disclaimer":
 
 Example for adding a SAML configuration with the API using [curl](https://curl.se/):
 
-`curl -v -X POST -H "Content-Type: application/json" -d '{"samlEndpoint": "https://keycloak.example.com/realms/test/protocol/saml", "samlClientId": "jellyfin-saml", "samlCertificate": "Very long base64 encoded string here", "enabled": true, "enableAuthorization": true, "enableAllFolders": false, "enabledFolders": [], "adminRoles": ["jellyfin-admin"], "roles": ["allowed-to-use-jellyfin"], "enableFolderRoles": true, "folderRoleMapping": [{"role": "allowed-to-watch-movies", "folders": ["cc7df17e2f3509a4b5fc1d1ff0a6c4d0", "f137a2dd21bbc1b99aa5c0f6bf02a805"]}]}' "https://myjellyfin.example.com/sso/SAML/Add/PROVIDER_NAME?api_key=API_KEY_HERE"`
+`curl -v -X POST -H "Content-Type: application/json" -d '{"samlEndpoint": "https://keycloak.example.com/realms/test/protocol/saml", "samlClientId": "jellyfin-saml", "samlCertificate": "Very long base64 encoded string here", "enabled": true, "enableAuthorization": true, "enableAllFolders": false, "enabledFolders": [], "adminRoles": ["jellyfin-admin"], "roles": ["allowed-to-use-jellyfin"], "enableFolderRoles": true, "folderRoleMapping": [{"role": "allowed-to-watch-movies", "folders": ["cc7df17e2f3509a4b5fc1d1ff0a6c4d0", "f137a2dd21bbc1b99aa5c0f6bf02a805"]}]}' "https://myjellyfin.example.com/sso/SAML/Add/PROVIDER_NAME?ApiKey=API_KEY_HERE"`
 
 Make sure that the JSON is the same as the configuration you would like.
 
-The SAML provider must have the following configuration (I am using Keycloak, and I cannot speak for whatever you will see):
+The SAML provider needs the following configuration (Keycloak shown; other providers name these settings differently):
 
 - Sign Documents on
 - Sign Assertions off
 - Client Signature Required off
-- Redirect URI: [https://myjellyfin.example.com/sso/SAML/post/PROVIDER_NAME](https://myjellyfin.example.com/sso/SAML/start/PROVIDER_NAME)
+- Redirect URI: [https://myjellyfin.example.com/sso/SAML/post/PROVIDER_NAME](https://myjellyfin.example.com/sso/SAML/post/PROVIDER_NAME)
 - Base URL: [https://myjellyfin.example.com](https://myjellyfin.example.com)
-- Master SAML processing URL: [https://myjellyfin.example.com/sso/SAML/start/PROVIDER_NAME](https://myjellyfin.example.com/sso/SAML/start/PROVIDER_NAME)
+- Master SAML processing URL: [https://myjellyfin.example.com/sso/SAML/post/PROVIDER_NAME](https://myjellyfin.example.com/sso/SAML/post/PROVIDER_NAME)
 
-Make sure that `clientid` is replaced with the actual client ID and `PROVIDER_NAME` is replaced with the chosen provider name!
+Replace `PROVIDER_NAME` with the provider name you chose.
 
 ### OpenID
 
 Example for adding an OpenID configuration with the API using [curl](https://curl.se/)
 
-`curl -v -X POST -H "Content-Type: application/json" -d '{"oidEndpoint": "https://keycloak.example.com/realms/test", "oidClientId": "jellyfin-oid", "oidSecret": "short secret here", "enabled": true, "enableAuthorization": true, "enableAllFolders": false, "enabledFolders": [], "adminRoles": ["jellyfin-admin"], "roles": ["allowed-to-use-jellyfin"], "enableFolderRoles": true, "folderRoleMapping": [{"role": "allowed-to-watch-movies", "folders": ["cc7df17e2f3509a4b5fc1d1ff0a6c4d0", "f137a2dd21bbc1b99aa5c0f6bf02a805"]}], "roleClaim": "realm_access", "oidScopes" : [""]}' "https://myjellyfin.example.com/sso/OID/Add/PROVIDER_NAME?api_key=API_KEY_HERE"`
+`curl -v -X POST -H "Content-Type: application/json" -d '{"oidEndpoint": "https://keycloak.example.com/realms/test", "oidClientId": "jellyfin-oid", "oidSecret": "short secret here", "enabled": true, "enableAuthorization": true, "enableAllFolders": false, "enabledFolders": [], "adminRoles": ["jellyfin-admin"], "roles": ["allowed-to-use-jellyfin"], "enableFolderRoles": true, "folderRoleMapping": [{"role": "allowed-to-watch-movies", "folders": ["cc7df17e2f3509a4b5fc1d1ff0a6c4d0", "f137a2dd21bbc1b99aa5c0f6bf02a805"]}], "roleClaim": "realm_access", "oidScopes" : [""]}' "https://myjellyfin.example.com/sso/OID/Add/PROVIDER_NAME?ApiKey=API_KEY_HERE"`
 
-The OpenID provider must have the following configuration (again, I am using Keycloak)
+The OpenID provider needs the following configuration (Keycloak shown):
 
 - Access Type: Confidential
 - Standard Flow Enabled
 - Redirect URI: [https://myjellyfin.example.com/sso/OID/redirect/PROVIDER_NAME](https://myjellyfin.example.com/sso/OID/redirect/PROVIDER_NAME)
 - Base URL: [https://myjellyfin.example.com](https://myjellyfin.example.com)
 
-Make sure that `clientid` is replaced with the actual client ID and `PROVIDER_NAME` is replaced with the chosen provider name!
+Replace `PROVIDER_NAME` with the provider name you chose.
 
 ## API Endpoints
 
@@ -173,7 +175,7 @@ The API is all done from a base URL of `/sso/`
 
 #### Flow
 
-- POST `SAML/start/PROVIDER_NAME`: This is the SAML POST endpoint. It accepts a form response from the SAML provider and returns HTML and JavaScript for the client to login with a given provider name.
+- POST `SAML/post/PROVIDER_NAME`: This is the SAML POST endpoint (assertion consumer). It accepts a form response from the SAML provider and returns HTML and JavaScript for the client to log in with a given provider name.
 - GET `SAML/start/PROVIDER_NAME`: This is the SAML initiator: it will begin the authorization flow for SAML with a given provider name.
 - POST `SAML/Auth/PROVIDER_NAME`: This is the SAML client-side API: the HTML and JavaScript client will call this endpoint to receive Jellyfin credentials given a provider name. Post format is in JSON with the following keys:
   - `deviceId`: string. Device ID.
@@ -184,7 +186,7 @@ The API is all done from a base URL of `/sso/`
 
 #### Configuration
 
-These all require authorization. Append an API key to the end of the request: `curl "http://myjellyfin.example.com/sso/SAML/Get?api_key=API_KEY_HERE"`
+These all require an administrator API key. Append it to the end of the request: `curl "http://myjellyfin.example.com/sso/SAML/Get?ApiKey=API_KEY_HERE"`
 
 - POST `SAML/Add/PROVIDER_NAME`: This adds or overwrites a configuration for SAML for the given provider name. It accepts JSON with the following keys and format:
   - `samlEndpoint`: string. The SAML endpoint.
@@ -205,6 +207,7 @@ These all require authorization. Append an API key to the end of the request: `c
   - `enableLiveTvManagement`: boolean. Whether to allow Live TV management by default. This applies even if `enableLiveTvRoles` is enabled.
   - `defaultProvider`: string. The set provider then gets assigned to the user after they have logged in. If it is not set, nothing is changed. With this, a user can login with SSO but is still able to log in via other providers later. See the `Unregister` endpoint.
   - `schemeOverride`: string. Sets the scheme for URLs used. Can be useful if the plugin refuses to use HTTPS URLs.
+  - `portOverride`: integer. Sets the port for URLs used.
 - GET `SAML/Del/PROVIDER_NAME`: This removes a configuration for SAML for a given provider name.
 - GET `SAML/Get`: Lists the configurations currently available.
 
@@ -225,9 +228,9 @@ These all require authorization. Append an API key to the end of the request: `c
 
 #### Configuration
 
-These all require authorization. Append an API key to the end of the request: `curl "http://myjellyfin.example.com/sso/OID/Get?api_key=9c6e5fae4ae145669e6b7a3942f813b7"`
+These all require an administrator API key. Append it to the end of the request: `curl "http://myjellyfin.example.com/sso/OID/Get?ApiKey=API_KEY_HERE"`
 
-- POST `OID/Add/PROVIDERNAME`: This adds or overwrites a configuration for OpenID with a given provider name. It accepts JSON with the following keys and format:
+- POST `OID/Add/PROVIDER_NAME`: This adds or overwrites a configuration for OpenID with a given provider name. It accepts JSON with the following keys and format:
   - `oidEndpoint`: string. The OpenID endpoint. Must have a `.well-known` path available.
   - `oidClientId`: string. The OpenID client ID.
   - `oidSecret`: string. The OpenID secret.
@@ -235,7 +238,7 @@ These all require authorization. Append an API key to the end of the request: `c
   - `enableAuthorization`: boolean: Determines if the plugin sets permissions for the user. If false, the user will start with no permissions and an administrator will add permissions. If disabled, then the permissions of users will not be modified and the Jellyfin defaults will be used instead.
   - `enableAllFolders`: boolean. Determines if the client logging in is allowed access to all folders.
   - `enabledFolders`: array of strings. If `enableAllFolders` is set to false, then this will be used to determine what folders the users who log in through this provider are allowed to use.
-  - `roles`: array of strings. This validates the OpenID response against the claim set in `roleClaim`. If a user has any of these roles, then the user is authenticated. Leave blank to disable role checking. This currently only works for Keycloak (to my knowledge).
+  - `roles`: array of strings. This validates the OpenID response against the claim set in `roleClaim`. If a user has any of these roles, then the user is authenticated. Leave blank to disable role checking.
   - `adminRoles`: array of strings. This uses the OpenID response against the claim set in `roleClaim`. If a user has any of these roles, then the user is an admin. Leave blank to disable (default is to not enable admin permissions).
   - `enableFolderRoles`: boolean. Determines if role-based folder access should be used.
   - `folderRoleMapping`: object in the format "role": string and "folders": array of strings. The user with this role will have access to the following folders if `enableFolderRoles` is enabled. To get the IDs of the folders, GET the `/Library/MediaFolders` URL with an API key. Look for the `Id` attribute.
@@ -255,59 +258,51 @@ These all require authorization. Append an API key to the end of the request: `c
   - `doNotValidateEndpoints`: boolean. Determines whether the OpenID discovery process will validate endpoints. This may be required for Google.
   - `doNotValidateIssuerName`: boolean. Determines whether the OpenID discovery process will validate the OpenID issuer name.
   - `schemeOverride`: string. Sets the scheme for URLs used. Can be useful if the plugin refuses to use HTTPS URLs.
+  - `portOverride`: integer. Sets the port for URLs used.
+  - `disablePushedAuthorization`: boolean. Sends the authorization request through the browser even when the provider supports pushed authorization requests (PAR). Less secure; only for providers with broken PAR support.
+  - `doNotLoadProfile`: boolean. Skips the UserInfo endpoint and uses only the claims in the ID token.
 - GET `OID/Del/PROVIDER_NAME`: This removes a configuration for OpenID for a given provider name.
 - GET `OID/Get`: Lists the configurations currently available.
 - GET `OID/States`: Lists currently active OpenID flows in progress.
 
+### Account Linking
+
+Used by the self-service page at `/SSOViews/linking`. These require signing in as that user or as an administrator.
+
+- POST `{mode}/Link/{provider}/{jellyfinUserId}`: Links the SSO account from a completed sign-in flow to the Jellyfin user. `mode` is `SAML` or `OID`; the body is the same JSON as `SAML/Auth` and `OID/Auth`.
+- DELETE `{mode}/Link/{provider}/{jellyfinUserId}/{canonicalName}`: Removes a link.
+- GET `saml/links/{jellyfinUserId}`, GET `oid/links/{jellyfinUserId}`: Lists the user's links per provider.
+
 ### Misc
 
-- POST `Unregister/username`: This "unregisters" a user from SSO. A JSON-formatted string must be posted with the new authentication provider. To reset to the default provider, use `Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider` like so: `curl -X POST -H "Content-Type: application/json" -d '"Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider"' "https://myjellyfin.example.com/sso/Unregister/username?api_key=API_KEY`
+- GET `SAML/GetNames`, GET `OID/GetNames`: Lists the configured provider names. No authentication required.
+- POST `Unregister/username`: This "unregisters" a user from SSO. A JSON-formatted string must be posted with the new authentication provider. To reset to the default provider, use `Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider` like so: `curl -X POST -H "Content-Type: application/json" -d '"Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider"' "https://myjellyfin.example.com/sso/Unregister/username?ApiKey=API_KEY_HERE"`
 
 ## Limitations
 
 Logging in with an SSO account that has the same username as an existing Jellyfin account will override the permissions for the user. Use caution when overriding the administrator account!
 
-~~There is no GUI to sign in. You have to make it yourself! The buttons should redirect to something like this: [https://myjellyfin.example.com/sso/SAML/start/clientid](https://myjellyfin.example.com/sso/SAML/start/clientid) replacing `clientid` with the provider client ID and `SAML` with the auth scheme (either `SAML` or `OID`).~~
-
-~~Furthermore, there is no functional admin page (yet). PRs for this are welcome. In the meantime, you have to interact with the API to add or remove configurations.~~ Added by [strazto](https://github.com/strazto) in PR [#18](https://github.com/9p4/jellyfin-plugin-sso/pull/18) and [#27](https://github.com/9p4/jellyfin-plugin-sso/pull/27).
-
-There is also no logout callback. Logging out of Jellyfin will log you out of Jellyfin only, instead of the SSO provider as well.
-
-~~This only supports Jellyfin on its own domain (for now). This is because I'm using string concatenation for generating some URLs. A PR is welcome to patch this.~~ Fixed in [PR #1](https://github.com/9p4/jellyfin-plugin-sso/pull/1).
-
-**The sign-in itself only runs in the web UI**; sign in native apps such as Android TV with [Quick Connect](#android-tv-and-other-quick-connect-clients).
+There is no logout callback. Logging out of Jellyfin will log you out of Jellyfin only, instead of the SSO provider as well.
 
 # Contributing
 
 ## Dependencies
 
-This project uses Nix flakes to manage development dependencies. Run `nix develop` to use the same toolchain versions.
+Building requires the .NET 10 SDK; CI uses the latest 10.0.x. A Nix flake is included: run `nix develop` for a shell with the SDK and Prettier.
 
 ## Building
 
-This is built with .NET 10.0. Run `dotnet publish .` in the `SSO-Auth` directory. Copy the `SSO-Auth.dll`, `Duende.IdentityModel.OidcClient.dll` and `Duende.IdentityModel.dll` files from `bin/Release/net10.0/publish` to a new folder in your Jellyfin configuration: `config/plugins/sso`.
+Run `dotnet publish .` in the `SSO-Auth` directory. Copy the `SSO-Auth.dll`, `Duende.IdentityModel.OidcClient.dll` and `Duende.IdentityModel.dll` files from `bin/Release/net10.0/publish` to a new folder in your Jellyfin configuration: `config/plugins/sso`.
 
-Run the tests with `dotnet test SSO-Auth.slnx`.
-
-### VSCode Workflow
-
-An example `.vscode` configuration may be found at [strazto/jellyfin-plugin-sso-vscode](https://github.com/strazto/jellyfin-plugin-sso-vscode).
-
-From the root of this repo, you may clone that to `.vscode`
-
-```bash
-# From repo root
-
-git clone https://github.com/strazto/jellyfin-plugin-sso-vscode .vscode
-```
+Run the tests with `dotnet test SSO-Auth.slnx`. Compiler and analyzer warnings fail the build (`Directory.Build.props`); NuGet vulnerability advisories stay warnings.
 
 ## Releasing
 
 This plugin uses [JPRM](https://github.com/oddstr13/jellyfin-plugin-repository-manager) to build the plugin. Refer to the documentation there to install JPRM.
 
-Build the zipped plugin with `jprm --verbosity=debug plugin build SSO-Auth`. JPRM
-does not recognise `.slnx`, so it is pointed at the project directory rather than
-the repo root.
+Build the zipped plugin with `cp build.yaml SSO-Auth/ && jprm --verbosity=debug plugin build SSO-Auth`.
+JPRM does not recognise `.slnx`, so it is pointed at the project directory and
+needs `build.yaml` beside the project file; the root copy is the source of truth.
 
 ### CI Releases
 
@@ -317,21 +312,15 @@ as an artifact.
 Publishing a GitHub release builds the zip, attaches it with checksums, and
 regenerates `manifest.json` on the `manifest-release` branch.
 
-If you wish to use releases from your own fork, refer to
-[Installing](#installing), however, you will need to change the url to the
-manifest file, `https://raw.githubusercontent.com/danbro96/jellyfin-plugin-sso/manifest-release/manifest.json`
-so that it refers to your fork.
+To install releases from your own fork, follow [Installing](#installing) with
+`danbro96` in the manifest URL replaced by your GitHub user.
 
 ## Credits and Thanks
 
-Much thanks to the [Jellyfin LDAP plugin](https://github.com/jellyfin/jellyfin-plugin-ldapauth) for offering a base for me to start on my plugin.
+The plugin was written upstream by [9p4](https://github.com/9p4), who had [requested this functionality in Jellyfin](https://github.com/jellyfin/jellyfin/issues/2012) years earlier. The admin page was added upstream by [strazto](https://github.com/strazto) in [#18](https://github.com/9p4/jellyfin-plugin-sso/pull/18) and [#27](https://github.com/9p4/jellyfin-plugin-sso/pull/27). [Pfuenzle](https://github.com/Pfuenzle) suggested the approach that lets sign-in work without opening the web UI first ([issue #5](https://github.com/9p4/jellyfin-plugin-sso/issues/5#issuecomment-1041864820)).
 
-I use the [AspNet SAML](https://github.com/jitbit/AspNetSaml/) library for the SAML side of things (patched to work with Base64 on non-Windows machines).
+The plugin builds on:
 
-I use the [Duende IdentityModel OIDC Client](https://github.com/DuendeSoftware/foss) library for the OpenID side of things.
-
-Thanks to these projects, without which I would have been pulling my hair out implementing these protocols from scratch.
-
-## Something funny about the origins of this plugin
-
-It totally slipped my mind, but I had [requested this functionality a few years back](https://github.com/jellyfin/jellyfin/issues/2012). What goes around comes around, I guess.
+- the [Jellyfin LDAP plugin](https://github.com/jellyfin/jellyfin-plugin-ldapauth), its starting point
+- the [AspNet SAML](https://github.com/jitbit/AspNetSaml/) library for SAML (patched to work with Base64 on non-Windows machines)
+- the [Duende IdentityModel OIDC Client](https://github.com/DuendeSoftware/foss) library for OpenID

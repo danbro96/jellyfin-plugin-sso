@@ -1,24 +1,24 @@
 # Provider Specific Configuration
 
-This plugin has been tested to work against various providers, though not all providers provide support for all of this plugins' features.
+This fork is tested with authentik only. The other providers below were reported working upstream and are not tested in this fork. Not all providers support all of this plugin's features.
 
 ❗ Before you proceed, make sure you have another admin account if you are going to link SSO provider to the only admin account on the server, permission might get overwritten (see [#212](https://github.com/9p4/jellyfin-plugin-sso/issues/212)).
 
-## TOC / Tested Providers:
+## Providers
 
 This section is broken into providers that support Role-Based Access Control (RBAC), and those that do not
 
 ### Providers that support RBAC
 
-- ✅ [Authelia](#authelia)
-- ✅ [authentik](#authentik)
-- ✅ [Keycloak](#keycloak-oidc)
+- [Authelia](#authelia)
+- ✅ [authentik](#authentik) (tested in this fork)
+- [Keycloak](#keycloak-oidc)
   - Both [OIDC](#keycloak-oidc) & [SAML](#keycloak-saml)
-- ✅ [Pocket ID](#pocket-id)
+- [Pocket ID](#pocket-id)
 
 ### No RBAC Support
 
-- ✅ Google OIDC
+- Google OIDC
   - ❗ Usernames are numeric
   - ❗ Requires disabling validating OpenID endpoints
 
@@ -205,9 +205,9 @@ Ensure that the following configuration options are set:
 - Sign Documents on
 - Sign Assertions off
 - Client Signature Required off
-- Redirect URI: [https://myjellyfin.example.com/sso/SAML/start/PROVIDER_NAME](https://myjellyfin.example.com/sso/SAML/start/PROVIDER_NAME)
+- Redirect URI: [https://myjellyfin.example.com/sso/SAML/post/PROVIDER_NAME](https://myjellyfin.example.com/sso/SAML/post/PROVIDER_NAME)
 - Base URL: [https://myjellyfin.example.com](https://myjellyfin.example.com)
-- Master SAML processing URL: [https://myjellyfin.example.com/sso/SAML/start/PROVIDER_NAME](https://myjellyfin.example.com/sso/SAML/start/PROVIDER_NAME)
+- Master SAML processing URL: [https://myjellyfin.example.com/sso/SAML/post/PROVIDER_NAME](https://myjellyfin.example.com/sso/SAML/post/PROVIDER_NAME)
 
 Press the "Save" button at the bottom of the page.
 
