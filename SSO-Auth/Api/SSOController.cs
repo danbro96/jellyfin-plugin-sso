@@ -243,13 +243,7 @@ public class SSOController : ControllerBase
 
         if (config.Enabled)
         {
-            bool newPath = config.NewPath;
-            if (!isLinking)
-            {
-                newPath = Request.Path.Value.Contains("/start/", StringComparison.InvariantCultureIgnoreCase);
-                config.NewPath = newPath;
-            }
-
+            bool newPath = UsesDescriptiveCallbackPath(Request.Path.Value, isLinking);
             string redirectUri = GetRequestBase(config.SchemeOverride, config.PortOverride) + $"/sso/OID/{(newPath ? "redirect" : "r")}/" + provider;
 
             var options = new OidcClientOptions
@@ -521,13 +515,7 @@ public class SSOController : ControllerBase
 
         if (config.Enabled)
         {
-            bool newPath = config.NewPath;
-            if (!isLinking)
-            {
-                newPath = Request.Path.Value.Contains("/start/", StringComparison.InvariantCultureIgnoreCase);
-                config.NewPath = newPath;
-            }
-
+            bool newPath = UsesDescriptiveCallbackPath(Request.Path.Value, isLinking);
             string redirectUri = GetRequestBase(config.SchemeOverride, config.PortOverride) + $"/sso/SAML/{(newPath ? "post" : "p")}/" + provider;
             string relayState = null;
             if (isLinking)
@@ -1152,6 +1140,17 @@ public class SSOController : ControllerBase
     {
         var mediaType = contentType.Split(';')[0].Trim();
         return "profile" + (MediaBrowser.Model.Net.MimeTypes.ToExtension(mediaType) ?? "." + mediaType.Split('/').Last());
+    }
+
+    /// <summary>
+    /// Linking always calls back on redirect/post; login on /p/ keeps r/p, which older provider registrations allow.
+    /// </summary>
+    /// <param name="requestPath">The challenge request path.</param>
+    /// <param name="isLinking">Whether the challenge links an account.</param>
+    /// <returns>True for redirect/post.</returns>
+    internal static bool UsesDescriptiveCallbackPath(string requestPath, bool isLinking)
+    {
+        return isLinking || requestPath.Contains("/start/", StringComparison.InvariantCultureIgnoreCase);
     }
 
     private string GetRequestBase(string schemeOverride = null, int? portOverride = null)

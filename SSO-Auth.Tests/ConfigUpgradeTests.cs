@@ -39,7 +39,6 @@ public class ConfigUpgradeTests
         Assert.Equal("Jellyfin", oid.DefaultProvider);
         Assert.Equal("https", oid.SchemeOverride);
         Assert.Equal(8920, oid.PortOverride);
-        Assert.True(oid.NewPath);
         Assert.True(oid.DisablePushedAuthorization);
         Assert.False(oid.DisableHttps);
         Assert.False(oid.DoNotLoadProfile);
@@ -90,7 +89,6 @@ public class ConfigUpgradeTests
         Assert.Equal(new[] { "saml-admins" }, saml.AdminRoles);
         Assert.Equal(new[] { "saml-users" }, saml.Roles);
         Assert.Null(saml.PortOverride);
-        Assert.False(saml.NewPath);
     }
 
     [Fact]
