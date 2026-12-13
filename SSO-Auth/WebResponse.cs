@@ -504,8 +504,15 @@ async function link(request) {
     if (jfCredentialsString == null) return;
 
     const jfCredentials = JSON.parse(jfCredentialsString);
-    const jfUser = jfCredentials['Servers'][0]['UserId'];
-    const jfToken = jfCredentials['Servers'][0]['AccessToken'];
+    const servers = jfCredentials['Servers'] || [];
+    const info = await getServerInfo('" + punycodeBaseUrl + @"');
+    const server = (info && info['Id'])
+        ? servers.find(function (s) { return s && s['Id'] === info['Id']; })
+        : servers[0];
+    if (!server) return;
+
+    const jfUser = server['UserId'];
+    const jfToken = server['AccessToken'];
 
     if (jfUser == null) return;
     if (jfToken == null) return;

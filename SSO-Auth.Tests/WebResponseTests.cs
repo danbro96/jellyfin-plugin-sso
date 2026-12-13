@@ -44,6 +44,16 @@ public class WebResponseTests
     }
 
     [Fact]
+    public void Generator_Linking_UsesTheCredentialsOfThisServer()
+    {
+        var html = WebResponse.Generator("d", "p", "https://jf.example.com", "OID", isLinking: true);
+
+        Assert.Contains("await getServerInfo('https://jf.example.com')", html);
+        Assert.Contains("s['Id'] === info['Id']", html);
+        Assert.DoesNotContain("jfCredentials['Servers'][0]", html);
+    }
+
+    [Fact]
     public void Generator_ConvertsUnicodeHostToPunycode()
     {
         var html = WebResponse.Generator("d", "p", "https://exämple.com", "OID");
