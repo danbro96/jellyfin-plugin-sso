@@ -161,4 +161,12 @@ public class WebResponseTests
 
         Assert.Contains("<p class='sso-error'>&lt;b&gt;refused&lt;/b&gt;</p>", html);
     }
+
+    [Fact]
+    public void QuickConnectForm_DisablesTheButtonOnSubmit()
+    {
+        var html = WebResponse.QuickConnectForm("https://jf.example.com", "p", "s", "bob");
+
+        Assert.Contains("onsubmit=\"this.querySelector('button').disabled = true\"", html);
+    }
 }

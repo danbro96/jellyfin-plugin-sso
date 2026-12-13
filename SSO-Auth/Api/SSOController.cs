@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Net.Mime;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Threading;
 using System.Threading.Tasks;
 using Duende.IdentityModel.OidcClient;
 using Jellyfin.Data;
@@ -214,7 +215,7 @@ public class SSOController : ControllerBase
             {
                 if (timedState.IsQuickConnect)
                 {
-                    return SecureHtml(WebResponse.QuickConnectForm(requestBase, provider, state, timedState.Username));
+                    return Redirect(requestBase + "/sso/OID/QuickConnect/" + Uri.EscapeDataString(provider) + "?state=" + Uri.EscapeDataString(state));
                 }
 
                 _logger.LogInformation($"Is request linking: {isLinking}");
@@ -441,6 +442,26 @@ public class SSOController : ControllerBase
     }
 
     /// <summary>
+    /// Shows the Quick Connect code form for a flow that has been signed in at the provider.
+    /// </summary>
+    /// <param name="provider">Name of provider the flow belongs to.</param>
+    /// <param name="state">The state value of the flow.</param>
+    /// <returns>The code form, or a page saying the flow has ended.</returns>
+    [HttpGet("OID/QuickConnect/{provider}")]
+    public ActionResult OidQuickConnectForm(string provider, [FromQuery] string state)
+    {
+        var timedState = GetQuickConnectFlow(provider, state, out var config);
+        if (timedState == null)
+        {
+            return SecureHtml(WebResponse.QuickConnectExpired());
+        }
+
+        return SecureHtml(timedState.QuickConnectCompleted
+            ? WebResponse.QuickConnectDone(timedState.Username)
+            : WebResponse.QuickConnectForm(GetRequestBase(config.SchemeOverride, config.PortOverride), provider, state, timedState.Username));
+    }
+
+    /// <summary>
     /// Signs in the Quick Connect device showing the given code as the user who completed the flow.
     /// </summary>
     /// <param name="provider">Name of provider the flow belongs to.</param>
@@ -451,66 +472,20 @@ public class SSOController : ControllerBase
     [Consumes("application/x-www-form-urlencoded")]
     public async Task<ActionResult> OidQuickConnect(string provider, [FromForm] string state, [FromForm] string code)
     {
-        OidConfig config;
-        try
-        {
-            config = SSOPlugin.Instance.Configuration.OidConfigs[provider];
-        }
-        catch (KeyNotFoundException)
-        {
-            return BadRequest("No matching provider found");
-        }
-
-        var timedState = config.Enabled ? StateManager.GetQuickConnect(state, provider) : null;
-        if (timedState == null || !OidBrowserBinding.Verify(Request, state, timedState.BrowserBindingHash))
+        var timedState = GetQuickConnectFlow(provider, state, out var config);
+        if (timedState == null)
         {
             return SecureHtml(WebResponse.QuickConnectExpired());
         }
 
-        var requestBase = GetRequestBase(config.SchemeOverride, config.PortOverride);
-        var normalizedCode = string.Concat((code ?? string.Empty).Where(c => !char.IsWhiteSpace(c)));
-        if (normalizedCode.Length == 0 || !normalizedCode.All(char.IsAsciiDigit))
-        {
-            return RejectCode("Enter the digits shown on your TV.");
-        }
-
-        timedState.QuickConnectUserId ??= (await ProvisionOidUserAsync(provider, config, timedState).ConfigureAwait(false)).Id;
-        bool authorized;
+        await timedState.QuickConnectGate.WaitAsync(HttpContext.RequestAborted).ConfigureAwait(false);
         try
         {
-            authorized = await _quickConnect.AuthorizeRequest(timedState.QuickConnectUserId.Value, normalizedCode).ConfigureAwait(false);
+            return await SubmitQuickConnectCodeAsync(provider, state, code, config, timedState).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is ResourceNotFoundException or InvalidOperationException)
+        finally
         {
-            _logger.LogInformation("Quick Connect code rejected: {Reason}", e.Message);
-            authorized = false;
-        }
-        catch (AuthenticationException)
-        {
-            return EndFlow(WebResponse.QuickConnectFailed("Quick Connect is disabled on this server."));
-        }
-        catch (Exception e) when (e is SecurityException or System.Security.SecurityException)
-        {
-            _logger.LogWarning("Quick Connect sign-in refused for {Username}: {Reason}", timedState.Username, e.Message);
-            return EndFlow(WebResponse.QuickConnectFailed("Jellyfin refused to sign in another device for this account (session limit or device restriction)."));
-        }
-
-        if (!authorized)
-        {
-            return RejectCode("That code was not accepted. Check the code on your TV and try again.");
-        }
-
-        StateManager.Remove(state);
-        return EndFlow(WebResponse.QuickConnectDone(timedState.Username));
-
-        ActionResult RejectCode(string error) => StateManager.RecordQuickConnectFailure(state)
-            ? SecureHtml(WebResponse.QuickConnectForm(requestBase, provider, state, timedState.Username, error))
-            : EndFlow(WebResponse.QuickConnectExpired());
-
-        ActionResult EndFlow(string html)
-        {
-            OidBrowserBinding.Clear(Response, state, BindingCookiePath(), Request.IsHttps);
-            return SecureHtml(html);
+            timedState.QuickConnectGate.Release();
         }
     }
 
@@ -1305,6 +1280,78 @@ public class SSOController : ControllerBase
         }.ToString().TrimEnd('/');
     }
 
+    private TimedAuthorizeState GetQuickConnectFlow(string provider, string state, out OidConfig config)
+    {
+        if (!SSOPlugin.Instance.Configuration.OidConfigs.TryGetValue(provider, out config) || !config.Enabled)
+        {
+            return null;
+        }
+
+        var timedState = StateManager.GetQuickConnect(state, provider);
+        return timedState != null && OidBrowserBinding.Verify(Request, state, timedState.BrowserBindingHash) ? timedState : null;
+    }
+
+    private async Task<ActionResult> SubmitQuickConnectCodeAsync(string provider, string state, string code, OidConfig config, TimedAuthorizeState timedState)
+    {
+        if (timedState.QuickConnectCompleted)
+        {
+            return SecureHtml(WebResponse.QuickConnectDone(timedState.Username));
+        }
+
+        // A concurrent submission may have used up the last attempt while this one waited.
+        if (StateManager.GetQuickConnect(state, provider) == null)
+        {
+            return EndFlow(WebResponse.QuickConnectExpired());
+        }
+
+        var requestBase = GetRequestBase(config.SchemeOverride, config.PortOverride);
+        var normalizedCode = string.Concat((code ?? string.Empty).Where(c => !char.IsWhiteSpace(c)));
+        if (normalizedCode.Length == 0 || !normalizedCode.All(char.IsAsciiDigit))
+        {
+            return RejectCode("Enter the digits shown on your TV.");
+        }
+
+        timedState.QuickConnectUserId ??= (await ProvisionOidUserAsync(provider, config, timedState).ConfigureAwait(false)).Id;
+        bool authorized;
+        try
+        {
+            authorized = await _quickConnect.AuthorizeRequest(timedState.QuickConnectUserId.Value, normalizedCode).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is ResourceNotFoundException or InvalidOperationException)
+        {
+            _logger.LogInformation("Quick Connect code rejected: {Reason}", e.Message);
+            authorized = false;
+        }
+        catch (AuthenticationException)
+        {
+            return EndFlow(WebResponse.QuickConnectFailed("Quick Connect is disabled on this server."));
+        }
+        catch (Exception e) when (e is SecurityException or System.Security.SecurityException)
+        {
+            _logger.LogWarning("Quick Connect sign-in refused for {Username}: {Reason}", timedState.Username, e.Message);
+            return EndFlow(WebResponse.QuickConnectFailed("Jellyfin refused to sign in another device for this account (session limit or device restriction)."));
+        }
+
+        if (!authorized)
+        {
+            return RejectCode("That code was not accepted. Check the code on your TV and try again.");
+        }
+
+        timedState.QuickConnectCompleted = true;
+        _logger.LogInformation("Quick Connect device signed in as {Username} through OpenID provider {Provider}", timedState.Username, provider);
+        return SecureHtml(WebResponse.QuickConnectDone(timedState.Username));
+
+        ActionResult RejectCode(string error) => StateManager.RecordQuickConnectFailure(state)
+            ? SecureHtml(WebResponse.QuickConnectForm(requestBase, provider, state, timedState.Username, error))
+            : EndFlow(WebResponse.QuickConnectExpired());
+
+        ActionResult EndFlow(string html)
+        {
+            OidBrowserBinding.Clear(Response, state, BindingCookiePath(), Request.IsHttps);
+            return SecureHtml(html);
+        }
+    }
+
     private ContentResult SecureHtml(string html)
     {
         Response.Headers.XFrameOptions = "DENY";
@@ -1458,4 +1505,14 @@ public class TimedAuthorizeState
     /// Gets or sets how many Quick Connect codes were rejected for this flow.
     /// </summary>
     public int QuickConnectFailures { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this flow has signed in its Quick Connect device.
+    /// </summary>
+    public bool QuickConnectCompleted { get; set; }
+
+    /// <summary>
+    /// Gets the gate that lets one Quick Connect code submission run at a time for this flow.
+    /// </summary>
+    public SemaphoreSlim QuickConnectGate { get; } = new SemaphoreSlim(1, 1);
 }

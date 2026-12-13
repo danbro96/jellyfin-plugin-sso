@@ -677,7 +677,7 @@ document.addEventListener('DOMContentLoaded', function () {
             "<p>Signed in as <strong>" + WebUtility.HtmlEncode(username) + "</strong>.</p>"
             + "<p>Enter the code shown on your TV.</p>"
             + errorHtml
-            + "<form method='post' action='" + WebUtility.HtmlEncode(action) + "'>"
+            + "<form method='post' action='" + WebUtility.HtmlEncode(action) + "' onsubmit=\"this.querySelector('button').disabled = true\">"
             + "<input type='hidden' name='state' value='" + WebUtility.HtmlEncode(state) + "'>"
             + "<input name='code' inputmode='numeric' autocomplete='off' aria-label='Quick Connect code' required autofocus>"
             + "<button type='submit'>Sign in TV</button>"

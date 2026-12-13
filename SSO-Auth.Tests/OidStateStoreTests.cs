@@ -263,4 +263,16 @@ public class OidStateStoreTests
 
         Assert.True(Assert.Single(store.List()).IsQuickConnect);
     }
+
+    [Fact]
+    public void GetQuickConnect_KeepsACompletedFlow_AndRedeemStillRefusesIt()
+    {
+        var store = NewStore();
+        var state = NewQuickConnectState("abc", "authentik");
+        state.QuickConnectCompleted = true;
+        store.Add(state);
+
+        Assert.True(store.GetQuickConnect("abc", "authentik")!.QuickConnectCompleted);
+        Assert.Null(store.Redeem("abc", "authentik"));
+    }
 }

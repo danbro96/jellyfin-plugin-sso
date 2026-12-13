@@ -213,8 +213,9 @@ These all require authorization. Append an API key to the end of the request: `c
 #### Flow
 
 - GET `OID/redirect/PROVIDER_NAME`: This is the OpenID callback path. This will return HTML and JavaScript for the client to login with a given provider name.
-- GET `OID/start/PROVIDER_NAME`: This is the OpenID initiator: it will begin the authorization flow for OpenID with a given provider name. Add `?quickConnect=true` to sign in a Quick Connect device instead of this browser: the callback then returns a form asking for the device's code.
-- POST `OID/QuickConnect/PROVIDER_NAME`: Posted by that form (form-encoded `state` and `code`). Authorizes the Quick Connect request with that code for the signed-in user.
+- GET `OID/start/PROVIDER_NAME`: This is the OpenID initiator: it will begin the authorization flow for OpenID with a given provider name. Add `?quickConnect=true` to sign in a Quick Connect device instead of this browser: the callback then redirects to the code form.
+- GET `OID/QuickConnect/PROVIDER_NAME?state=STATE`: The Quick Connect code form for a flow signed in at the provider. Only the browser that started the flow can open it.
+- POST `OID/QuickConnect/PROVIDER_NAME`: Posted by that form (form-encoded `state` and `code`). Authorizes the Quick Connect request with that code for the signed-in user. One device per sign-in; submitting again shows the confirmation.
 - POST `OID/Auth/PROVIDER_NAME`: This is the OpenID client-side API: the HTML and JavaScript client will call this endpoint to receive Jellyfin credentials for a given provider name. Post format is in JSON with the following keys:
   - `deviceId`: string. Device ID.
   - `deviceName`: string. Device name.
