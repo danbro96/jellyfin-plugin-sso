@@ -194,10 +194,10 @@ public class SSOController : ControllerBase
                 _logger.LogInformation($"Is request linking: {isLinking}");
                 return Content(WebResponse.Generator(data: state, provider: provider, baseUrl: GetRequestBase(config.SchemeOverride, config.PortOverride), mode: "OID", isLinking: isLinking), MediaTypeNames.Text.Html);
             }
-            else if (string.IsNullOrEmpty(timedState.Username))
+            else if (string.IsNullOrWhiteSpace(timedState.Username))
             {
                 _logger.LogWarning(
-                    "OpenID provider {Provider} sent no {UsernameClaim} claim: {@Claims}",
+                    "OpenID provider {Provider} sent no usable {UsernameClaim} or sub claim: {@Claims}",
                     provider,
                     config.DefaultUsernameClaim?.Trim() ?? "preferred_username",
                     result.User.Claims.Select(o => new { o.Type, o.Value }));

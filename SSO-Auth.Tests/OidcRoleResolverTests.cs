@@ -98,6 +98,46 @@ public class OidcRoleResolverTests
     }
 
     [Fact]
+    public void RolesConfigured_MatchingRoleWithoutUsername_FallsBackToSub()
+    {
+        var config = new OidConfig
+        {
+            Roles = new[] { "jellyfin-user" },
+            RoleClaim = "roles",
+            DefaultUsernameClaim = "nickname",
+        };
+        var result = OidcRoleResolver.Resolve(
+            Claims(("sub", "user-123"), ("roles", "jellyfin-user")),
+            config);
+
+        Assert.True(result.Valid);
+        Assert.Equal("user-123", result.Username);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void NoRolesConfigured_BlankUsername_FallsBackToSub(string username)
+    {
+        var config = new OidConfig { Roles = null };
+        var result = OidcRoleResolver.Resolve(
+            Claims(("preferred_username", username), ("sub", "user-123")),
+            config);
+
+        Assert.True(result.Valid);
+        Assert.Equal("user-123", result.Username);
+    }
+
+    [Fact]
+    public void NoRolesConfigured_BlankUsernameWithoutSub_DeniesAccess()
+    {
+        var config = new OidConfig { Roles = null };
+        var result = OidcRoleResolver.Resolve(Claims(("preferred_username", " ")), config);
+
+        Assert.False(result.Valid);
+    }
+
+    [Fact]
     public void RolesConfigured_NonMatchingRole_DeniesAccess()
     {
         var config = new OidConfig
