@@ -83,6 +83,24 @@ public class WebResponseTests
     }
 
     [Fact]
+    public void Generator_DeclaresUtf8()
+    {
+        Assert.Contains("<head>\n<meta charset='utf-8'>", WebResponse.Generator("d", "p", "https://jf.example.com", "OID").ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void LoadingRedirect_DeclaresUtf8()
+    {
+        Assert.Contains("<head>\n<meta charset='utf-8'>", WebResponse.LoadingRedirect("https://idp.example.com/authorize").ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void QuickConnectExpired_MentionsAnotherBrowser()
+    {
+        Assert.Contains("expired or was opened in another browser", WebResponse.QuickConnectExpired());
+    }
+
+    [Fact]
     public void LoadingRedirect_EmitsSpinnerAndRedirect()
     {
         var html = WebResponse.LoadingRedirect("https://idp.example.com/authorize?client_id=abc");

@@ -23,6 +23,7 @@ public static class WebResponse
     /// </summary>
     public static readonly string Base = @"<!DOCTYPE html>
 <html><head>
+<meta charset='utf-8'>
 <meta name='viewport' content='width=device-width, initial-scale=1'>
 <style>" + PageCss + @"  .sso-spinner {
     width: 48px; height: 48px; margin: 0 auto 1.25em;
@@ -693,12 +694,12 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     /// <summary>
-    /// The page shown when a Quick Connect sign-in can no longer be completed.
+    /// The page shown when a Quick Connect sign-in can no longer be completed in this browser.
     /// </summary>
     /// <returns>An HTML page asking the user to start again.</returns>
     public static string QuickConnectExpired()
     {
-        return QuickConnectFailed("This sign-in has expired.");
+        return QuickConnectFailed("This sign-in has expired or was opened in another browser.");
     }
 
     /// <summary>
@@ -728,6 +729,7 @@ document.addEventListener('DOMContentLoaded', function () {
         var jsUrl = System.Text.Json.JsonSerializer.Serialize(url);
         return @"<!DOCTYPE html>
 <html><head>
+<meta charset='utf-8'>
 <meta name='viewport' content='width=device-width, initial-scale=1'>
 <meta http-equiv='refresh' content='0;url=" + htmlUrl + @"'>
 <style>" + PageCss + @"  .sso-spinner {
