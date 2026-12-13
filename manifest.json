@@ -9,6 +9,14 @@
     "owner": "danbro96",
     "versions": [
       {
+        "changelog": "Feature release for Jellyfin 12 (server 12.0.0 or newer). Upgrading in place preserves your provider configuration and account links.\n\n### Quick Connect sign-in for TVs\nTV apps that cannot open the provider's sign-in page can be signed in from a phone:\n\n1. On the TV, choose Quick Connect.\n2. On a phone, open `/sso/OID/start/PROVIDER?quickConnect=true` and sign in.\n3. Enter the TV's code.\n\n- The provider's roles and folders are applied before the code is authorized.\n- Three wrong codes end the flow; a malformed code does not use up an attempt.\n- Each device signed in this way is logged with its user and provider.\n- The README includes a login-disclaimer button for the flow.\n\n### Browser-bound OpenID sign-ins\n- An OpenID sign-in must finish in the browser that started it. `/start` sets a short-lived HttpOnly cookie that the callback, `/Auth` and `/Link` check before they redeem the state.\n- A state is redeemed only for the purpose it was started for (sign-in, linking or Quick Connect).\n- Linking started without being signed in to Jellyfin in that browser reports the failure instead of signing in.\n\n### Upgrade notes\n- Quick Connect must be enabled on the server for the TV flow.\n- OpenID sign-ins now allow 5 minutes from `/start` to completion.\n- A sign-in URL opened in a different browser or device than the one that visited `/start` is rejected.\n",
+        "checksum": "dc981270b10a95a76a53dabd535963de",
+        "sourceUrl": "https://github.com/danbro96/jellyfin-plugin-sso/releases/download/v5.1.0.0/sso-authentication_5.1.0.0.zip",
+        "targetAbi": "12.0.0.0",
+        "timestamp": "2026-12-13T16:03:53Z",
+        "version": "5.1.0.0"
+      },
+      {
         "changelog": "Bug-fix release for Jellyfin 12 (server 12.0.0 or newer). Upgrading in place preserves your provider configuration and account links.\n\n### Fixes\n- Account linking is no longer rejected by providers that only allow `/sso/OID/redirect/`. Linking always uses that callback (SAML: `/sso/SAML/post/`).\n- Signing in no longer changes which callback account linking uses.\n\n### Upgrade note\n- If your provider only allows `/sso/OID/r/` (SAML: `/sso/SAML/p/`), add `/sso/OID/redirect/` (SAML: `/sso/SAML/post/`) to its redirect URIs, or linking will be rejected. Login is unaffected.\n\n### Other\n- README and provider docs updated: SAML POST URLs point at `/sso/SAML/post/`, API keys use the `ApiKey` query parameter, and the linking and provider-setting API is documented.\n",
         "checksum": "912b5776c6ea22491192b96fdc84fa48",
         "sourceUrl": "https://github.com/danbro96/jellyfin-plugin-sso/releases/download/v5.0.2.0/sso-authentication_5.0.2.0.zip",
