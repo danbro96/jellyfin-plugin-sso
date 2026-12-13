@@ -679,7 +679,7 @@ document.addEventListener('DOMContentLoaded', function () {
             + errorHtml
             + "<form method='post' action='" + WebUtility.HtmlEncode(action) + "'>"
             + "<input type='hidden' name='state' value='" + WebUtility.HtmlEncode(state) + "'>"
-            + "<input name='code' inputmode='numeric' autocomplete='one-time-code' aria-label='Quick Connect code' required autofocus>"
+            + "<input name='code' inputmode='numeric' autocomplete='off' aria-label='Quick Connect code' required autofocus>"
             + "<button type='submit'>Sign in TV</button>"
             + "</form>"
             + "<p class='sso-note'>Only enter a code shown on your own device.</p>");
@@ -703,8 +703,18 @@ document.addEventListener('DOMContentLoaded', function () {
     /// <returns>An HTML page asking the user to start again.</returns>
     public static string QuickConnectExpired()
     {
+        return QuickConnectFailed("This sign-in has expired.");
+    }
+
+    /// <summary>
+    /// The page shown when a Quick Connect sign-in ends without signing in the device.
+    /// </summary>
+    /// <param name="reason">Why the sign-in ended.</param>
+    /// <returns>An HTML page asking the user to start again.</returns>
+    public static string QuickConnectFailed(string reason)
+    {
         return QuickConnectPage(
-            "<p class='sso-error'>This sign-in has expired.</p>"
+            "<p class='sso-error'>" + WebUtility.HtmlEncode(reason) + "</p>"
             + "<p class='sso-note'>Get a new code on your TV and open the sign-in link again.</p>");
     }
 
@@ -751,6 +761,7 @@ document.addEventListener('DOMContentLoaded', function () {
     {
         return @"<!DOCTYPE html>
 <html><head>
+<meta charset='utf-8'>
 <meta name='viewport' content='width=device-width, initial-scale=1'>
 <title>Quick Connect</title>
 <style>" + PageCss + @"  main { padding: 1.5em; max-width: 24em; }

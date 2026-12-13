@@ -143,4 +143,22 @@ public class WebResponseTests
         Assert.Contains("&lt;b&gt;bob&lt;/b&gt;", html);
         Assert.DoesNotContain("<b>bob</b>", html);
     }
+
+    [Fact]
+    public void QuickConnectForm_DeclaresUtf8AndDisablesCodeAutofill()
+    {
+        var html = WebResponse.QuickConnectForm("https://jf.example.com", "p", "s", "Дмитрий");
+
+        Assert.Contains("<meta charset='utf-8'>", html);
+        Assert.Contains("autocomplete='off'", html);
+        Assert.DoesNotContain("one-time-code", html);
+    }
+
+    [Fact]
+    public void QuickConnectFailed_EncodesReason()
+    {
+        var html = WebResponse.QuickConnectFailed("<b>refused</b>");
+
+        Assert.Contains("<p class='sso-error'>&lt;b&gt;refused&lt;/b&gt;</p>", html);
+    }
 }

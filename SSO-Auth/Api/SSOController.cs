@@ -125,7 +125,9 @@ public class SSOController : ControllerBase
 
             if (!OidBrowserBinding.Verify(Request, state, timedState.BrowserBindingHash))
             {
-                return BadRequest("This sign-in was started in a different browser. Start again.");
+                // Drop the flow so the authorization code in this URL cannot be replayed from the starting browser.
+                StateManager.Remove(state);
+                return BadRequest("This sign-in link was already used or was started in another browser. Start again.");
             }
 
             var requestBase = GetRequestBase(config.SchemeOverride, config.PortOverride);
@@ -133,7 +135,7 @@ public class SSOController : ControllerBase
             // A Quick Connect flow keeps the cookie: the code submission checks it again.
             if (!timedState.IsQuickConnect)
             {
-                OidBrowserBinding.Clear(Response, state, BindingCookiePath(), IsHttps(requestBase));
+                OidBrowserBinding.Clear(Response, state, BindingCookiePath(), Request.IsHttps);
             }
 
             var scopes = config.OidScopes ?? Array.Empty<string>();
@@ -323,7 +325,7 @@ public class SSOController : ControllerBase
             // Track whether this is a linking request or not.
             timedState.IsLinking = isLinking;
             timedState.IsQuickConnect = quickConnect;
-            timedState.BrowserBindingHash = OidBrowserBinding.Issue(Response, state.State, BindingCookiePath(), IsHttps(redirectUri), StateManager.Lifetime);
+            timedState.BrowserBindingHash = OidBrowserBinding.Issue(Response, state.State, BindingCookiePath(), Request.IsHttps, StateManager.Lifetime);
             StateManager.Add(timedState);
 
             // Serve a loading page that redirects to the provider instead of a bare 302, so the
@@ -473,7 +475,27 @@ public class SSOController : ControllerBase
         }
 
         timedState.QuickConnectUserId ??= (await ProvisionOidUserAsync(provider, config, timedState).ConfigureAwait(false)).Id;
-        if (!await TryAuthorizeQuickConnect(timedState.QuickConnectUserId.Value, normalizedCode).ConfigureAwait(false))
+        bool authorized;
+        try
+        {
+            authorized = await _quickConnect.AuthorizeRequest(timedState.QuickConnectUserId.Value, normalizedCode).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is ResourceNotFoundException or InvalidOperationException)
+        {
+            _logger.LogInformation("Quick Connect code rejected: {Reason}", e.Message);
+            authorized = false;
+        }
+        catch (AuthenticationException)
+        {
+            return EndFlow(WebResponse.QuickConnectFailed("Quick Connect is disabled on this server."));
+        }
+        catch (Exception e) when (e is SecurityException or System.Security.SecurityException)
+        {
+            _logger.LogWarning("Quick Connect sign-in refused for {Username}: {Reason}", timedState.Username, e.Message);
+            return EndFlow(WebResponse.QuickConnectFailed("Jellyfin refused to sign in another device for this account (session limit or device restriction)."));
+        }
+
+        if (!authorized)
         {
             return RejectCode("That code was not accepted. Check the code on your TV and try again.");
         }
@@ -487,7 +509,7 @@ public class SSOController : ControllerBase
 
         ActionResult EndFlow(string html)
         {
-            OidBrowserBinding.Clear(Response, state, BindingCookiePath(), IsHttps(requestBase));
+            OidBrowserBinding.Clear(Response, state, BindingCookiePath(), Request.IsHttps);
             return SecureHtml(html);
         }
     }
@@ -1283,30 +1305,12 @@ public class SSOController : ControllerBase
         }.ToString().TrimEnd('/');
     }
 
-    private async Task<bool> TryAuthorizeQuickConnect(Guid userId, string code)
-    {
-        try
-        {
-            return await _quickConnect.AuthorizeRequest(userId, code).ConfigureAwait(false);
-        }
-        catch (Exception e) when (e is ResourceNotFoundException or InvalidOperationException or AuthenticationException)
-        {
-            _logger.LogInformation("Quick Connect code rejected: {Reason}", e.Message);
-            return false;
-        }
-    }
-
     private ContentResult SecureHtml(string html)
     {
         Response.Headers.XFrameOptions = "DENY";
         Response.Headers.ContentSecurityPolicy = "frame-ancestors 'none'";
         Response.Headers.CacheControl = "no-store";
         return Content(html, MediaTypeNames.Text.Html);
-    }
-
-    private static bool IsHttps(string url)
-    {
-        return url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
     }
 
     private string BindingCookiePath()
