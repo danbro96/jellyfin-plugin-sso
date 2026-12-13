@@ -16,6 +16,6 @@ updates:
       - dependency-name: "Jellyfin.*"
     groups:
       tests:
-        patterns: ["xunit*", "Microsoft.NET.Test.Sdk", "Moq"]
+        patterns: ["xunit*", "Microsoft.NET.Test.Sdk"]
       analyzers:
         patterns: ["StyleCop.Analyzers", "SmartAnalyzers.*"]
