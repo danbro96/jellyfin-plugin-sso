@@ -243,9 +243,12 @@ public class SSOController : ControllerBase
 
         if (config.Enabled)
         {
-            bool newPath = isLinking
-                ? config.NewPath
-                : Request.Path.Value.Contains("/start/", StringComparison.InvariantCultureIgnoreCase);
+            bool newPath = config.NewPath;
+            if (!isLinking)
+            {
+                newPath = Request.Path.Value.Contains("/start/", StringComparison.InvariantCultureIgnoreCase);
+                config.NewPath = newPath;
+            }
 
             string redirectUri = GetRequestBase(config.SchemeOverride, config.PortOverride) + $"/sso/OID/{(newPath ? "redirect" : "r")}/" + provider;
 
