@@ -22,7 +22,7 @@
 </a>
 </p>
 
-> **Fork notice.** This is a community fork of the archived [`9p4/jellyfin-plugin-sso`](https://github.com/9p4/jellyfin-plugin-sso), maintained by [@danbro96](https://github.com/danbro96). It targets Jellyfin 12 / .NET 10, fixes the **native Jellyfin app (Android) login hang** (the device id is resolved via the `NativeShell` bridge, credentials are written without the hidden-iframe busy-wait, and callback errors are surfaced instead of hanging), and hardens OpenID login state handling. See [Releases](https://github.com/danbro96/jellyfin-plugin-sso/releases) for the changelog. Full credit for the plugin goes to the original authors.
+> **Fork notice.** This is a community fork of the archived [`9p4/jellyfin-plugin-sso`](https://github.com/9p4/jellyfin-plugin-sso), maintained by [@danbro96](https://github.com/danbro96). It targets Jellyfin 12 / .NET 10, fixes the **native Jellyfin app (Android) login hang** (the device id is resolved via the `NativeShell` bridge, credentials are written without the hidden-iframe busy-wait, and callback errors are surfaced instead of hanging), hardens OpenID login state handling, and signs in TVs and other [Quick Connect clients](#android-tv-and-other-quick-connect-clients) from the OpenID flow. See [Releases](https://github.com/danbro96/jellyfin-plugin-sso/releases) for the changelog. Full credit for the plugin goes to the original authors.
 
 This plugin allows users to sign in through an SSO provider (such as Google, Microsoft, or your own provider). This enables one-click sign-in.
 
@@ -38,7 +38,7 @@ Configure providers on the plugin's settings page in the Jellyfin dashboard (Das
 
 **The 5.x release line targets Jellyfin 12. For Jellyfin 10.11 use the 4.x releases; [for older servers (>=10.8)](https://github.com/9p4/jellyfin-plugin-sso/issues/3) use earlier releases.**
 
-Sign-in works in the web UI and the native Android app; other clients can sign in with [Quick Connect](https://jellyfin.org/docs/general/server/quick-connect).
+Sign-in runs in the web UI, which includes the Android app. Native apps such as Android TV sign in with [Quick Connect from the OpenID flow](#android-tv-and-other-quick-connect-clients).
 
 **This README reflects the branch it is currently on! Switch tags to view version-specific documentation!**
 
@@ -103,6 +103,26 @@ a.raised.emby-button {
 ![screenshot of the configuration page with the same code](img/custom-button.png)
 
 For more information, refer to [issue #16](https://github.com/9p4/jellyfin-plugin-sso/issues/16).
+
+### Android TV and other Quick Connect clients
+
+Native TV apps cannot open the provider's sign-in page. Sign them in from a phone instead (OpenID providers only):
+
+1. Enable Quick Connect under Dashboard → General.
+2. On the TV, choose Quick Connect. It shows a code.
+3. On a phone, open `https://jellyfin.example.com/sso/OID/start/PROVIDER_NAME?quickConnect=true` and sign in.
+4. Enter the TV's code. The TV signs in as your SSO user, with the same roles and folders as a web sign-in.
+
+The sign-in must finish within 5 minutes, in the browser that started it. A wrong code can be retried twice. To sign a TV out, remove it under Dashboard → Devices.
+
+To offer this on the login page, add a second form to the "Login disclaimer":
+
+```html
+<form action="https://jellyfin.example.com/sso/OID/start/PROVIDER_NAME">
+  <input type="hidden" name="quickConnect" value="true" />
+  <button class="raised block emby-button">Sign in a TV with SSO</button>
+</form>
+```
 
 ### SAML
 
@@ -187,7 +207,9 @@ These all require an administrator API key. Append it to the end of the request:
 #### Flow
 
 - GET `OID/redirect/PROVIDER_NAME`: This is the OpenID callback path. This will return HTML and JavaScript for the client to login with a given provider name.
-- GET `OID/start/PROVIDER_NAME`: This is the OpenID initiator: it will begin the authorization flow for OpenID with a given provider name.
+- GET `OID/start/PROVIDER_NAME`: This is the OpenID initiator: it will begin the authorization flow for OpenID with a given provider name. Add `?quickConnect=true` to sign in a Quick Connect device instead of this browser: the callback then redirects to the code form.
+- GET `OID/QuickConnect/PROVIDER_NAME?state=STATE`: The Quick Connect code form for a flow signed in at the provider. Only the browser that started the flow can open it.
+- POST `OID/QuickConnect/PROVIDER_NAME`: Posted by that form (form-encoded `state` and `code`). Authorizes the Quick Connect request with that code for the signed-in user. One device per sign-in; submitting again shows the confirmation.
 - POST `OID/Auth/PROVIDER_NAME`: This is the OpenID client-side API: the HTML and JavaScript client will call this endpoint to receive Jellyfin credentials for a given provider name. Post format is in JSON with the following keys:
   - `deviceId`: string. Device ID.
   - `deviceName`: string. Device name.

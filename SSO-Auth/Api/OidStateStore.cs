@@ -2,17 +2,20 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using Microsoft.AspNetCore.Http;
 
 namespace Jellyfin.Plugin.SSO_Auth.Api;
 
 /// <summary>
 /// Tracks in-progress OpenID flows. A state is only ever redeemable once, at the provider
-/// that issued it, and only within its lifetime.
+/// that issued it, for the purpose it was started for, from the browser that started it,
+/// and only within its lifetime.
 /// </summary>
 public sealed class OidStateStore
 {
+    private const int MaxQuickConnectFailures = 3;
+
     private readonly ConcurrentDictionary<string, TimedAuthorizeState> _states = new ConcurrentDictionary<string, TimedAuthorizeState>();
-    private readonly TimeSpan _lifetime;
     private readonly Func<DateTime> _clock;
 
     /// <summary>
@@ -22,14 +25,19 @@ public sealed class OidStateStore
     /// <param name="clock">Source of the current UTC time.</param>
     public OidStateStore(TimeSpan lifetime, Func<DateTime> clock)
     {
-        _lifetime = lifetime;
+        Lifetime = lifetime;
         _clock = clock;
     }
 
     /// <summary>
-    /// Gets the shared store used by the controller.
+    /// Gets the shared store used by the controller; five minutes covers signing in at the provider and typing a Quick Connect code.
     /// </summary>
-    public static OidStateStore Instance { get; } = new OidStateStore(TimeSpan.FromMinutes(1), () => DateTime.UtcNow);
+    public static OidStateStore Instance { get; } = new OidStateStore(TimeSpan.FromMinutes(5), () => DateTime.UtcNow);
+
+    /// <summary>
+    /// Gets how long a state remains redeemable.
+    /// </summary>
+    public TimeSpan Lifetime { get; }
 
     /// <summary>
     /// Adds a state, replacing any existing entry with the same key.
@@ -61,16 +69,73 @@ public sealed class OidStateStore
     /// </summary>
     /// <param name="stateValue">The state value to redeem.</param>
     /// <param name="provider">The provider the request arrived at.</param>
-    /// <returns>The redeemed state, or null if it is missing, expired, unvalidated or from another provider.</returns>
-    public TimedAuthorizeState Redeem(string stateValue, string provider)
+    /// <param name="isLinking">Whether the request links an account rather than signs in.</param>
+    /// <param name="request">The redeeming request, which must carry the flow's binding cookie.</param>
+    /// <returns>The redeemed state, or null if it is missing, expired, unvalidated, from another provider or browser, or started for another purpose.</returns>
+    public TimedAuthorizeState Redeem(string stateValue, string provider, bool isLinking, HttpRequest request)
     {
         var state = Get(stateValue, provider);
-        if (state == null || !state.Valid)
+        if (state == null
+            || !state.Valid
+            || state.IsQuickConnect
+            || state.IsLinking != isLinking
+            || !OidBrowserBinding.Verify(request, stateValue, state.BrowserBindingHash))
         {
             return null;
         }
 
         return _states.TryRemove(stateValue, out var removed) ? removed : null;
+    }
+
+    /// <summary>
+    /// Gets a validated Quick Connect flow without consuming it.
+    /// </summary>
+    /// <param name="stateValue">The state value to look up.</param>
+    /// <param name="provider">The provider the request arrived at.</param>
+    /// <returns>The matching state, or null.</returns>
+    public TimedAuthorizeState GetQuickConnect(string stateValue, string provider)
+    {
+        var state = Get(stateValue, provider);
+        return state is { Valid: true, IsQuickConnect: true } ? state : null;
+    }
+
+    /// <summary>
+    /// Removes a state the provider has not validated yet.
+    /// </summary>
+    /// <param name="stateValue">The state value to remove.</param>
+    public void RemoveUnvalidated(string stateValue)
+    {
+        if (stateValue != null && _states.TryGetValue(stateValue, out var state) && !state.Valid)
+        {
+            _states.TryRemove(new KeyValuePair<string, TimedAuthorizeState>(stateValue, state));
+        }
+    }
+
+    /// <summary>
+    /// Counts a rejected Quick Connect code, dropping the flow once its attempts are used up.
+    /// </summary>
+    /// <param name="stateValue">The state value of the flow.</param>
+    /// <returns>Whether the flow can still be retried.</returns>
+    public bool RecordQuickConnectFailure(string stateValue)
+    {
+        if (stateValue == null || !_states.TryGetValue(stateValue, out var state))
+        {
+            return false;
+        }
+
+        bool canRetry;
+        lock (state)
+        {
+            state.QuickConnectFailures++;
+            canRetry = state.QuickConnectFailures < MaxQuickConnectFailures;
+        }
+
+        if (!canRetry)
+        {
+            _states.TryRemove(stateValue, out _);
+        }
+
+        return canRetry;
     }
 
     /// <summary>
@@ -100,6 +165,7 @@ public sealed class OidStateStore
             Created = kvp.Value.Created,
             Valid = kvp.Value.Valid,
             IsLinking = kvp.Value.IsLinking,
+            IsQuickConnect = kvp.Value.IsQuickConnect,
             Username = kvp.Value.Username,
         }).ToList();
     }
@@ -111,6 +177,6 @@ public sealed class OidStateStore
 
     private bool IsExpired(TimedAuthorizeState state)
     {
-        return _clock().Subtract(state.Created) > _lifetime;
+        return _clock().Subtract(state.Created) > Lifetime;
     }
 }
