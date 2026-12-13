@@ -9,6 +9,14 @@
     "owner": "danbro96",
     "versions": [
       {
+        "changelog": "Bug-fix release for Jellyfin 12 (server 12.0.0 or newer). Upgrading in place preserves your provider configuration and account links.\n\n### Fixes\n- Account linking is no longer rejected by providers that only allow `/sso/OID/redirect/`. Linking always uses that callback (SAML: `/sso/SAML/post/`).\n- Signing in no longer changes which callback account linking uses.\n\n### Upgrade note\n- If your provider only allows `/sso/OID/r/` (SAML: `/sso/SAML/p/`), add `/sso/OID/redirect/` (SAML: `/sso/SAML/post/`) to its redirect URIs, or linking will be rejected. Login is unaffected.\n\n### Other\n- README and provider docs updated: SAML POST URLs point at `/sso/SAML/post/`, API keys use the `ApiKey` query parameter, and the linking and provider-setting API is documented.\n",
+        "checksum": "912b5776c6ea22491192b96fdc84fa48",
+        "sourceUrl": "https://github.com/danbro96/jellyfin-plugin-sso/releases/download/v5.0.2.0/sso-authentication_5.0.2.0.zip",
+        "targetAbi": "12.0.0.0",
+        "timestamp": "2026-12-13T14:34:12Z",
+        "version": "5.0.2.0"
+      },
+      {
         "changelog": "Bug-fix release for Jellyfin 12 (server 12.0.0 or newer). Upgrading in place preserves your provider configuration and account links.\n\n### Fixes\n- Pushed Authorization works with providers that require a single client authentication method, such as Authelia (Duende.IdentityModel.OidcClient 7.1.1).\n- Account linking no longer ends with \"Login failed\" after the link is saved, and no longer uses another server's account when the browser knows several servers. A failed link shows the reason.\n- An OpenID login without the configured username claim falls back to `sub` instead of failing with a server error.\n- Starting a sign-in with an unknown or disabled provider returns 400 instead of a server error.\n- Avatar images from `AvatarUrlFormat` are saved with their file extension.\n\n### Other\n- Tests moved to xunit v3; workflow actions pinned to commit SHAs; local builds treat warnings as errors, as CI does.\n",
         "checksum": "1ca14581e9f256027b2ccebfabe4d711",
         "sourceUrl": "https://github.com/danbro96/jellyfin-plugin-sso/releases/download/v5.0.1.0/sso-authentication_5.0.1.0.zip",
