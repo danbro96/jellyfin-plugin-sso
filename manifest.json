@@ -9,6 +9,14 @@
     "owner": "danbro96",
     "versions": [
       {
+        "changelog": "Bug-fix release for Jellyfin 12 (server 12.0.0 or newer). Upgrading in place preserves your provider configuration and account links.\n\n### Fixes\n- Pushed Authorization works with providers that require a single client authentication method, such as Authelia (Duende.IdentityModel.OidcClient 7.1.1).\n- Account linking no longer ends with \"Login failed\" after the link is saved, and no longer uses another server's account when the browser knows several servers. A failed link shows the reason.\n- An OpenID login without the configured username claim falls back to `sub` instead of failing with a server error.\n- Starting a sign-in with an unknown or disabled provider returns 400 instead of a server error.\n- Avatar images from `AvatarUrlFormat` are saved with their file extension.\n\n### Other\n- Tests moved to xunit v3; workflow actions pinned to commit SHAs; local builds treat warnings as errors, as CI does.\n",
+        "checksum": "1ca14581e9f256027b2ccebfabe4d711",
+        "sourceUrl": "https://github.com/danbro96/jellyfin-plugin-sso/releases/download/v5.0.1.0/sso-authentication_5.0.1.0.zip",
+        "targetAbi": "12.0.0.0",
+        "timestamp": "2026-12-13T14:10:52Z",
+        "version": "5.0.1.0"
+      },
+      {
         "changelog": "Targets the stable Jellyfin 12 release. **Requires Jellyfin server 12.0.0 or newer**; this build will not load on 10.11 or earlier. For 10.11, stay on 4.1.2.0.\n\nUpgrading in place preserves your provider configuration and account links.\n\n### Platform\n- Jellyfin 12 / .NET 10, targetAbi 12.0.0.0. Installs on both 12.0 and 12.1.\n- Newtonsoft.Json replaced with System.Text.Json.\n\n### Security\n- OpenID login states are bound to the provider that issued them. A state minted at one configured provider could previously be redeemed at another.\n- Login states expire when redeemed, not only when swept, and can no longer be redeemed twice.\n- The login-state store is now thread-safe; concurrent sign-ins could previously fail or corrupt it.\n- The admin states endpoint no longer exposes the PKCE code verifier and nonce.\n\n### Fixes\n- Canonical account links were discarded when written on a provider that had none.\n- A nested role claim containing a non-string entry denied all roles.\n- The token-exchange redirect URI did not match the one sent on the `/start/` path.\n- `Unregister` did not persist its change.\n- Null guards for unset OpenID scopes and SAML roles.\n\n### Other\n- Release packaging was broken by the move to `.slnx`; fixed and now exercised on every pull request.\n- 53 unit tests, up from 35, including a pinned 4.x config-upgrade fixture.\n",
         "checksum": "88f964a08c20bce65a9404afbd5b270e",
         "sourceUrl": "https://github.com/danbro96/jellyfin-plugin-sso/releases/download/v5.0.0.0/sso-authentication_5.0.0.0.zip",
