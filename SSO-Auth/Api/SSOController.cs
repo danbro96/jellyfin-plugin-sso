@@ -127,17 +127,11 @@ public class SSOController : ControllerBase
             if (!OidBrowserBinding.Verify(Request, state, timedState.BrowserBindingHash))
             {
                 // Drop the flow so the authorization code in this URL cannot be replayed from the starting browser.
-                StateManager.Remove(state);
+                StateManager.RemoveUnvalidated(state);
                 return BadRequest("This sign-in link was already used or was started in another browser. Start again.");
             }
 
             var requestBase = GetRequestBase(config.SchemeOverride, config.PortOverride);
-
-            // A Quick Connect flow keeps the cookie: the code submission checks it again.
-            if (!timedState.IsQuickConnect)
-            {
-                OidBrowserBinding.Clear(Response, state, BindingCookiePath(), Request.IsHttps);
-            }
 
             var scopes = config.OidScopes ?? Array.Empty<string>();
             var options = new OidcClientOptions
@@ -322,7 +316,7 @@ public class SSOController : ControllerBase
             // Track whether this is a linking request or not.
             timedState.IsLinking = isLinking;
             timedState.IsQuickConnect = quickConnect;
-            timedState.BrowserBindingHash = OidBrowserBinding.Issue(Response, state.State, BindingCookiePath(), Request.IsHttps, StateManager.Lifetime);
+            timedState.BrowserBindingHash = OidBrowserBinding.Issue(Response, state.State, BindingCookiePath(), IsPublicHttps(config), StateManager.Lifetime);
             StateManager.Add(timedState);
 
             // Serve a loading page that redirects to the provider instead of a bare 302, so the
@@ -426,9 +420,10 @@ public class SSOController : ControllerBase
 
         if (config.Enabled)
         {
-            var timedState = StateManager.Redeem(response.Data, provider);
+            var timedState = StateManager.Redeem(response.Data, provider, isLinking: false, Request);
             if (timedState != null)
             {
+                OidBrowserBinding.Clear(Response, response.Data, BindingCookiePath(), IsPublicHttps(config));
                 var user = await ProvisionOidUserAsync(provider, config, timedState).ConfigureAwait(false);
                 return Ok(await Authenticate(user, response).ConfigureAwait(false));
             }
@@ -446,7 +441,7 @@ public class SSOController : ControllerBase
     [HttpGet("OID/QuickConnect/{provider}")]
     public ActionResult OidQuickConnectForm(string provider, [FromQuery] string state)
     {
-        var timedState = GetQuickConnectFlow(provider, state, out var config);
+        var timedState = GetQuickConnectFlow(provider, state, out _);
         if (timedState == null)
         {
             return SecureHtml(WebResponse.QuickConnectExpired());
@@ -454,7 +449,7 @@ public class SSOController : ControllerBase
 
         return SecureHtml(timedState.QuickConnectCompleted
             ? WebResponse.QuickConnectDone(timedState.Username)
-            : WebResponse.QuickConnectForm(GetRequestBase(config.SchemeOverride, config.PortOverride), provider, state, timedState.Username));
+            : WebResponse.QuickConnectForm(state, timedState.Username));
     }
 
     /// <summary>
@@ -1059,9 +1054,10 @@ public class SSOController : ControllerBase
             return BadRequest("No matching provider found");
         }
 
-        var timedState = StateManager.Redeem(response.Data, provider);
+        var timedState = StateManager.Redeem(response.Data, provider, isLinking: true, Request);
         if (timedState != null)
         {
+            OidBrowserBinding.Clear(Response, response.Data, BindingCookiePath(), IsPublicHttps(config));
             return CreateCanonicalLink("oid", provider, jellyfinUserId, timedState.Username);
         }
 
@@ -1267,6 +1263,22 @@ public class SSOController : ControllerBase
         return isLinking || requestPath.Contains("/start/", StringComparison.InvariantCultureIgnoreCase);
     }
 
+    /// <summary>
+    /// Gets the scheme of the URL users reach Jellyfin on.
+    /// </summary>
+    /// <param name="schemeOverride">The provider's scheme override.</param>
+    /// <param name="requestScheme">The scheme of the request Jellyfin received.</param>
+    /// <returns>The override when it is http or https, otherwise the request scheme.</returns>
+    internal static string PublicScheme(string schemeOverride, string requestScheme)
+    {
+        return schemeOverride is "http" or "https" ? schemeOverride : requestScheme;
+    }
+
+    private bool IsPublicHttps(OidConfig config)
+    {
+        return string.Equals(PublicScheme(config.SchemeOverride, Request.Scheme), "https", StringComparison.OrdinalIgnoreCase);
+    }
+
     private string GetRequestBase(string schemeOverride = null, int? portOverride = null)
     {
         int requestPort;
@@ -1285,14 +1297,9 @@ public class SSOController : ControllerBase
             requestPort = -1;
         }
 
-        if (schemeOverride != "http" && schemeOverride != "https")
-        {
-            schemeOverride = null;
-        }
-
         return new UriBuilder
         {
-            Scheme = schemeOverride ?? Request.Scheme,
+            Scheme = PublicScheme(schemeOverride, Request.Scheme),
             Host = Request.Host.Host,
             Port = requestPort,
             Path = Request.PathBase
@@ -1323,7 +1330,6 @@ public class SSOController : ControllerBase
             return EndFlow(WebResponse.QuickConnectExpired());
         }
 
-        var requestBase = GetRequestBase(config.SchemeOverride, config.PortOverride);
         var normalizedCode = string.Concat((code ?? string.Empty).Where(c => !char.IsWhiteSpace(c)));
         if (normalizedCode.Length == 0 || !normalizedCode.All(char.IsAsciiDigit))
         {
@@ -1341,9 +1347,14 @@ public class SSOController : ControllerBase
             _logger.LogInformation("Quick Connect code rejected: {Reason}", e.Message);
             authorized = false;
         }
-        catch (AuthenticationException)
+        catch (AuthenticationException) when (!_quickConnect.IsEnabled)
         {
             return EndFlow(WebResponse.QuickConnectFailed("Quick Connect is disabled on this server."));
+        }
+        catch (AuthenticationException e)
+        {
+            _logger.LogWarning("Quick Connect sign-in failed for {Username}: {Reason}", timedState.Username, e.Message);
+            return EndFlow(WebResponse.QuickConnectFailed("Jellyfin could not sign in this account."));
         }
         catch (Exception e) when (e is SecurityException or System.Security.SecurityException)
         {
@@ -1361,12 +1372,12 @@ public class SSOController : ControllerBase
         return SecureHtml(WebResponse.QuickConnectDone(timedState.Username));
 
         ActionResult RejectCode(string error) => StateManager.RecordQuickConnectFailure(state)
-            ? SecureHtml(WebResponse.QuickConnectForm(requestBase, provider, state, timedState.Username, error))
+            ? SecureHtml(WebResponse.QuickConnectForm(state, timedState.Username, error))
             : EndFlow(WebResponse.QuickConnectExpired());
 
         ActionResult EndFlow(string html)
         {
-            OidBrowserBinding.Clear(Response, state, BindingCookiePath(), Request.IsHttps);
+            OidBrowserBinding.Clear(Response, state, BindingCookiePath(), IsPublicHttps(config));
             return SecureHtml(html);
         }
     }

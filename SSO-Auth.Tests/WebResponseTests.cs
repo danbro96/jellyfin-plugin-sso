@@ -54,6 +54,15 @@ public class WebResponseTests
     }
 
     [Fact]
+    public void Generator_Linking_WithoutCredentials_ReportsTheFailureInsteadOfSigningIn()
+    {
+        var html = WebResponse.Generator("d", "p", "https://jf.example.com", "OID", isLinking: true);
+
+        Assert.Contains("await link(request) || { ok: false, status: 0, message: 'sign in to Jellyfin in this browser first' }", html);
+        Assert.DoesNotContain("linked !== undefined", html);
+    }
+
+    [Fact]
     public void Generator_Linking_UsesTheCredentialsOfThisServer()
     {
         var html = WebResponse.Generator("d", "p", "https://jf.example.com", "OID", isLinking: true);
@@ -97,11 +106,12 @@ public class WebResponseTests
     }
 
     [Fact]
-    public void QuickConnectForm_PostsToProviderEndpoint()
+    public void QuickConnectForm_PostsBackToItsOwnUrl()
     {
-        var html = WebResponse.QuickConnectForm("https://exämple.com", "authentik", "the-state", "bob");
+        var html = WebResponse.QuickConnectForm("the-state", "bob");
 
-        Assert.Contains("method='post' action='https://xn--exmple-cua.com/sso/OID/QuickConnect/authentik'", html);
+        Assert.Contains("<form method='post' onsubmit=", html);
+        Assert.DoesNotContain("action=", html);
         Assert.Contains("name='state' value='the-state'", html);
         Assert.Contains("name='code'", html);
         Assert.Contains("<strong>bob</strong>", html);
@@ -110,7 +120,7 @@ public class WebResponseTests
     [Fact]
     public void QuickConnectForm_EncodesUsernameAndState()
     {
-        var html = WebResponse.QuickConnectForm("https://jf.example.com", "p", "s'><script>alert(1)</script>", "<script>alert(2)</script>");
+        var html = WebResponse.QuickConnectForm("s'><script>alert(1)</script>", "<script>alert(2)</script>");
 
         Assert.DoesNotContain("<script>", html);
         Assert.Contains("s&#39;&gt;&lt;script&gt;", html);
@@ -120,7 +130,7 @@ public class WebResponseTests
     [Fact]
     public void QuickConnectForm_HasNoScript()
     {
-        var html = WebResponse.QuickConnectForm("https://jf.example.com", "p", "s", "bob");
+        var html = WebResponse.QuickConnectForm("s", "bob");
 
         Assert.DoesNotContain("<script", html);
     }
@@ -128,8 +138,8 @@ public class WebResponseTests
     [Fact]
     public void QuickConnectForm_ShowsErrorOnlyWhenGiven()
     {
-        var withError = WebResponse.QuickConnectForm("https://jf.example.com", "p", "s", "bob", "That code was not accepted.");
-        var withoutError = WebResponse.QuickConnectForm("https://jf.example.com", "p", "s", "bob");
+        var withError = WebResponse.QuickConnectForm("s", "bob", "That code was not accepted.");
+        var withoutError = WebResponse.QuickConnectForm("s", "bob");
 
         Assert.Contains("<p class='sso-error'>That code was not accepted.</p>", withError);
         Assert.DoesNotContain("<p class='sso-error'>", withoutError);
@@ -147,7 +157,7 @@ public class WebResponseTests
     [Fact]
     public void QuickConnectForm_DeclaresUtf8AndDisablesCodeAutofill()
     {
-        var html = WebResponse.QuickConnectForm("https://jf.example.com", "p", "s", "Дмитрий");
+        var html = WebResponse.QuickConnectForm("s", "Дмитрий");
 
         Assert.Contains("<meta charset='utf-8'>", html);
         Assert.Contains("autocomplete='off'", html);
@@ -165,7 +175,7 @@ public class WebResponseTests
     [Fact]
     public void QuickConnectForm_DisablesTheButtonOnSubmit()
     {
-        var html = WebResponse.QuickConnectForm("https://jf.example.com", "p", "s", "bob");
+        var html = WebResponse.QuickConnectForm("s", "bob");
 
         Assert.Contains("onsubmit=\"this.querySelector('button').disabled = true\"", html);
     }

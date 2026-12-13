@@ -2,12 +2,14 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using Microsoft.AspNetCore.Http;
 
 namespace Jellyfin.Plugin.SSO_Auth.Api;
 
 /// <summary>
 /// Tracks in-progress OpenID flows. A state is only ever redeemable once, at the provider
-/// that issued it, and only within its lifetime.
+/// that issued it, for the purpose it was started for, from the browser that started it,
+/// and only within its lifetime.
 /// </summary>
 public sealed class OidStateStore
 {
@@ -67,11 +69,17 @@ public sealed class OidStateStore
     /// </summary>
     /// <param name="stateValue">The state value to redeem.</param>
     /// <param name="provider">The provider the request arrived at.</param>
-    /// <returns>The redeemed state, or null if it is missing, expired, unvalidated, from another provider or a Quick Connect flow.</returns>
-    public TimedAuthorizeState Redeem(string stateValue, string provider)
+    /// <param name="isLinking">Whether the request links an account rather than signs in.</param>
+    /// <param name="request">The redeeming request, which must carry the flow's binding cookie.</param>
+    /// <returns>The redeemed state, or null if it is missing, expired, unvalidated, from another provider or browser, or started for another purpose.</returns>
+    public TimedAuthorizeState Redeem(string stateValue, string provider, bool isLinking, HttpRequest request)
     {
         var state = Get(stateValue, provider);
-        if (state == null || !state.Valid || state.IsQuickConnect)
+        if (state == null
+            || !state.Valid
+            || state.IsQuickConnect
+            || state.IsLinking != isLinking
+            || !OidBrowserBinding.Verify(request, stateValue, state.BrowserBindingHash))
         {
             return null;
         }
@@ -92,14 +100,14 @@ public sealed class OidStateStore
     }
 
     /// <summary>
-    /// Removes a state.
+    /// Removes a state the provider has not validated yet.
     /// </summary>
     /// <param name="stateValue">The state value to remove.</param>
-    public void Remove(string stateValue)
+    public void RemoveUnvalidated(string stateValue)
     {
-        if (stateValue != null)
+        if (stateValue != null && _states.TryGetValue(stateValue, out var state) && !state.Valid)
         {
-            _states.TryRemove(stateValue, out _);
+            _states.TryRemove(new KeyValuePair<string, TimedAuthorizeState>(stateValue, state));
         }
     }
 

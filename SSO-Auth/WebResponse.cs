@@ -557,22 +557,20 @@ async function main() {
 
     if (" + $"{isLinking}".ToLower() + @") {
         // The link redeems the flow, so a signed-in user goes back to their links instead of signing in again.
-        var linked = await link(request);
-        if (linked !== undefined) {
-            if (linked.ok) {
-                window.location.replace('" + punycodeBaseUrl + @"/SSOViews/linking');
-            } else {
-                var reason = document.createElement('p');
-                reason.textContent = 'Linking failed' + (linked.status ? ' (' + linked.status + ')' : '') + (linked.message ? ': ' + linked.message : '.');
-                var back = document.createElement('a');
-                back.href = '" + punycodeBaseUrl + @"/SSOViews/linking';
-                back.textContent = 'Back to linked accounts';
-                document.body.innerHTML = '';
-                document.body.appendChild(reason);
-                document.body.appendChild(back);
-            }
-            return;
+        var linked = await link(request) || { ok: false, status: 0, message: 'sign in to Jellyfin in this browser first' };
+        if (linked.ok) {
+            window.location.replace('" + punycodeBaseUrl + @"/SSOViews/linking');
+        } else {
+            var reason = document.createElement('p');
+            reason.textContent = 'Linking failed' + (linked.status ? ' (' + linked.status + ')' : '') + (linked.message ? ': ' + linked.message : '.');
+            var back = document.createElement('a');
+            back.href = '" + punycodeBaseUrl + @"/SSOViews/linking';
+            back.textContent = 'Back to linked accounts';
+            document.body.innerHTML = '';
+            document.body.appendChild(reason);
+            document.body.appendChild(back);
         }
+        return;
     }
 
     var url = '" + punycodeBaseUrl + "/sso/" + mode + "/Auth/" + provider + @"';
@@ -663,21 +661,18 @@ document.addEventListener('DOMContentLoaded', function () {
     /// <summary>
     /// The page that asks for the code a Quick Connect device shows, once the user has signed in at the provider.
     /// </summary>
-    /// <param name="baseUrl">The base URL of the Jellyfin installation.</param>
-    /// <param name="provider">The name of the provider the flow belongs to.</param>
     /// <param name="state">The state value of the flow.</param>
     /// <param name="username">The user the device will be signed in as.</param>
     /// <param name="error">The reason the previous code was rejected, if any.</param>
-    /// <returns>An HTML form that posts the code.</returns>
-    public static string QuickConnectForm(string baseUrl, string provider, string state, string username, string error = null)
+    /// <returns>An HTML form that posts the code back to the URL it was served on.</returns>
+    public static string QuickConnectForm(string state, string username, string error = null)
     {
-        var action = ToPunycodeBase(baseUrl) + "/sso/OID/QuickConnect/" + Uri.EscapeDataString(provider);
         var errorHtml = error == null ? string.Empty : "<p class='sso-error'>" + WebUtility.HtmlEncode(error) + "</p>";
         return QuickConnectPage(
             "<p>Signed in as <strong>" + WebUtility.HtmlEncode(username) + "</strong>.</p>"
             + "<p>Enter the code shown on your TV.</p>"
             + errorHtml
-            + "<form method='post' action='" + WebUtility.HtmlEncode(action) + "' onsubmit=\"this.querySelector('button').disabled = true\">"
+            + "<form method='post' onsubmit=\"this.querySelector('button').disabled = true\">"
             + "<input type='hidden' name='state' value='" + WebUtility.HtmlEncode(state) + "'>"
             + "<input name='code' inputmode='numeric' autocomplete='off' aria-label='Quick Connect code' required autofocus>"
             + "<button type='submit'>Sign in TV</button>"
