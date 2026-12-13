@@ -25,6 +25,13 @@ public class OidStateStoreTests
         return state;
     }
 
+    private TimedAuthorizeState NewQuickConnectState(string stateValue, string provider, bool valid = true)
+    {
+        var state = NewState(stateValue, provider, valid);
+        state.IsQuickConnect = true;
+        return state;
+    }
+
     [Fact]
     public void Redeem_ReturnsState_ForIssuingProvider()
     {
@@ -161,5 +168,99 @@ public class OidStateStoreTests
         var results = await Task.WhenAll(redeemers);
 
         Assert.Single(results, r => r != null);
+    }
+
+    [Fact]
+    public void SharedInstanceLifetime_IsFiveMinutes()
+    {
+        Assert.Equal(TimeSpan.FromMinutes(5), OidStateStore.Instance.Lifetime);
+    }
+
+    [Fact]
+    public void Redeem_RefusesQuickConnectState_AndKeepsIt()
+    {
+        var store = NewStore();
+        store.Add(NewQuickConnectState("abc", "authentik"));
+
+        Assert.Null(store.Redeem("abc", "authentik"));
+        Assert.NotNull(store.GetQuickConnect("abc", "authentik"));
+    }
+
+    [Fact]
+    public void GetQuickConnect_DoesNotConsume()
+    {
+        var store = NewStore();
+        store.Add(NewQuickConnectState("abc", "authentik"));
+
+        Assert.NotNull(store.GetQuickConnect("abc", "authentik"));
+        Assert.NotNull(store.GetQuickConnect("abc", "authentik"));
+        Assert.Null(store.GetQuickConnect(null!, "authentik"));
+    }
+
+    [Fact]
+    public void GetQuickConnect_RejectsLoginState()
+    {
+        var store = NewStore();
+        store.Add(NewState("abc", "authentik"));
+
+        Assert.Null(store.GetQuickConnect("abc", "authentik"));
+    }
+
+    [Fact]
+    public void GetQuickConnect_RejectsUnvalidatedExpiredOrForeignProvider()
+    {
+        var store = NewStore(TimeSpan.FromMinutes(5));
+        store.Add(NewQuickConnectState("unvalidated", "authentik", valid: false));
+        store.Add(NewQuickConnectState("abc", "authentik"));
+
+        Assert.Null(store.GetQuickConnect("unvalidated", "authentik"));
+        Assert.Null(store.GetQuickConnect("abc", "other-idp"));
+
+        _now = _now.AddMinutes(6);
+
+        Assert.Null(store.GetQuickConnect("abc", "authentik"));
+    }
+
+    [Fact]
+    public void RecordQuickConnectFailure_RemovesAfterThree()
+    {
+        var store = NewStore();
+        store.Add(NewQuickConnectState("abc", "authentik"));
+
+        Assert.True(store.RecordQuickConnectFailure("abc"));
+        Assert.True(store.RecordQuickConnectFailure("abc"));
+        Assert.False(store.RecordQuickConnectFailure("abc"));
+
+        Assert.Null(store.GetQuickConnect("abc", "authentik"));
+    }
+
+    [Fact]
+    public void RecordQuickConnectFailure_UnknownState_CannotRetry()
+    {
+        var store = NewStore();
+
+        Assert.False(store.RecordQuickConnectFailure("nope"));
+        Assert.False(store.RecordQuickConnectFailure(null!));
+    }
+
+    [Fact]
+    public void Remove_DropsState()
+    {
+        var store = NewStore();
+        store.Add(NewQuickConnectState("abc", "authentik"));
+
+        store.Remove("abc");
+        store.Remove(null!);
+
+        Assert.Null(store.Get("abc", "authentik"));
+    }
+
+    [Fact]
+    public void List_ProjectsIsQuickConnect()
+    {
+        var store = NewStore();
+        store.Add(NewQuickConnectState("abc", "authentik"));
+
+        Assert.True(Assert.Single(store.List()).IsQuickConnect);
     }
 }

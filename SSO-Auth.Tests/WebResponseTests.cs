@@ -95,4 +95,52 @@ public class WebResponseTests
         // The raw, unescaped breakout sequence must not appear anywhere.
         Assert.DoesNotContain("c=\"x\"", html);
     }
+
+    [Fact]
+    public void QuickConnectForm_PostsToProviderEndpoint()
+    {
+        var html = WebResponse.QuickConnectForm("https://exämple.com", "authentik", "the-state", "bob");
+
+        Assert.Contains("method='post' action='https://xn--exmple-cua.com/sso/OID/QuickConnect/authentik'", html);
+        Assert.Contains("name='state' value='the-state'", html);
+        Assert.Contains("name='code'", html);
+        Assert.Contains("<strong>bob</strong>", html);
+    }
+
+    [Fact]
+    public void QuickConnectForm_EncodesUsernameAndState()
+    {
+        var html = WebResponse.QuickConnectForm("https://jf.example.com", "p", "s'><script>alert(1)</script>", "<script>alert(2)</script>");
+
+        Assert.DoesNotContain("<script>", html);
+        Assert.Contains("s&#39;&gt;&lt;script&gt;", html);
+        Assert.Contains("&lt;script&gt;alert(2)", html);
+    }
+
+    [Fact]
+    public void QuickConnectForm_HasNoScript()
+    {
+        var html = WebResponse.QuickConnectForm("https://jf.example.com", "p", "s", "bob");
+
+        Assert.DoesNotContain("<script", html);
+    }
+
+    [Fact]
+    public void QuickConnectForm_ShowsErrorOnlyWhenGiven()
+    {
+        var withError = WebResponse.QuickConnectForm("https://jf.example.com", "p", "s", "bob", "That code was not accepted.");
+        var withoutError = WebResponse.QuickConnectForm("https://jf.example.com", "p", "s", "bob");
+
+        Assert.Contains("<p class='sso-error'>That code was not accepted.</p>", withError);
+        Assert.DoesNotContain("<p class='sso-error'>", withoutError);
+    }
+
+    [Fact]
+    public void QuickConnectDone_EncodesUsername()
+    {
+        var html = WebResponse.QuickConnectDone("<b>bob</b>");
+
+        Assert.Contains("&lt;b&gt;bob&lt;/b&gt;", html);
+        Assert.DoesNotContain("<b>bob</b>", html);
+    }
 }

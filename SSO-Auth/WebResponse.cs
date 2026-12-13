@@ -1,4 +1,6 @@
+using System;
 using System.Globalization;
+using System.Net;
 
 namespace Jellyfin.Plugin.SSO_Auth;
 
@@ -7,26 +9,22 @@ namespace Jellyfin.Plugin.SSO_Auth;
 /// </summary>
 public static class WebResponse
 {
+    private const string PageCss = @"
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: #101010; color: #d1cfce;
+    font-family: Noto Sans, Noto Sans HK, Noto Sans JP, Noto Sans KR, Noto Sans SC, Noto Sans TC, sans-serif;
+    display: flex; align-items: center; justify-content: center; min-height: 100vh; text-align: center;
+  }
+";
+
     /// <summary>
     /// The shared HTML between all of the responses.
     /// </summary>
     public static readonly string Base = @"<!DOCTYPE html>
 <html><head>
 <meta name='viewport' content='width=device-width, initial-scale=1'>
-<style>
-  html, body { height: 100%; }
-  body {
-    margin: 0;
-    background: #101010;
-    color: #d1cfce;
-    font-family: Noto Sans, Noto Sans HK, Noto Sans JP, Noto Sans KR, Noto Sans SC, Noto Sans TC, sans-serif;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 100vh;
-    text-align: center;
-  }
-  .sso-spinner {
+<style>" + PageCss + @"  .sso-spinner {
     width: 48px; height: 48px; margin: 0 auto 1.25em;
     border: 4px solid rgba(255, 255, 255, 0.15);
     border-top-color: #00a4dc;
@@ -435,13 +433,7 @@ const sleep = (milliseconds) => {
     /// <returns>A string with the HTML to serve to the client.</returns>
     public static string Generator(string data, string provider, string baseUrl, string mode, bool isLinking = false)
     {
-        // Strip out the protocol (http:// or https://) and convert the domain to Punycode
-        var idnMapping = new IdnMapping();
-        var protocolSeparatorIndex = baseUrl.IndexOf("//");
-        var protocol = baseUrl.Substring(0, protocolSeparatorIndex + 2);
-        var domain = baseUrl.Substring(protocolSeparatorIndex + 2);
-        var punycodeDomain = idnMapping.GetAscii(domain);
-        var punycodeBaseUrl = protocol + punycodeDomain;
+        var punycodeBaseUrl = ToPunycodeBase(baseUrl);
 
         return Base + @"
 function ssoAppHost() {
@@ -669,6 +661,54 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     /// <summary>
+    /// The page that asks for the code a Quick Connect device shows, once the user has signed in at the provider.
+    /// </summary>
+    /// <param name="baseUrl">The base URL of the Jellyfin installation.</param>
+    /// <param name="provider">The name of the provider the flow belongs to.</param>
+    /// <param name="state">The state value of the flow.</param>
+    /// <param name="username">The user the device will be signed in as.</param>
+    /// <param name="error">The reason the previous code was rejected, if any.</param>
+    /// <returns>An HTML form that posts the code.</returns>
+    public static string QuickConnectForm(string baseUrl, string provider, string state, string username, string error = null)
+    {
+        var action = ToPunycodeBase(baseUrl) + "/sso/OID/QuickConnect/" + Uri.EscapeDataString(provider);
+        var errorHtml = error == null ? string.Empty : "<p class='sso-error'>" + WebUtility.HtmlEncode(error) + "</p>";
+        return QuickConnectPage(
+            "<p>Signed in as <strong>" + WebUtility.HtmlEncode(username) + "</strong>.</p>"
+            + "<p>Enter the code shown on your TV.</p>"
+            + errorHtml
+            + "<form method='post' action='" + WebUtility.HtmlEncode(action) + "'>"
+            + "<input type='hidden' name='state' value='" + WebUtility.HtmlEncode(state) + "'>"
+            + "<input name='code' inputmode='numeric' autocomplete='one-time-code' aria-label='Quick Connect code' required autofocus>"
+            + "<button type='submit'>Sign in TV</button>"
+            + "</form>"
+            + "<p class='sso-note'>Only enter a code shown on your own device.</p>");
+    }
+
+    /// <summary>
+    /// The page shown once a Quick Connect device has been signed in.
+    /// </summary>
+    /// <param name="username">The user the device was signed in as.</param>
+    /// <returns>An HTML confirmation page.</returns>
+    public static string QuickConnectDone(string username)
+    {
+        return QuickConnectPage(
+            "<p>Your TV is now signed in as <strong>" + WebUtility.HtmlEncode(username) + "</strong>.</p>"
+            + "<p class='sso-note'>You can close this page.</p>");
+    }
+
+    /// <summary>
+    /// The page shown when a Quick Connect sign-in can no longer be completed.
+    /// </summary>
+    /// <returns>An HTML page asking the user to start again.</returns>
+    public static string QuickConnectExpired()
+    {
+        return QuickConnectPage(
+            "<p class='sso-error'>This sign-in has expired.</p>"
+            + "<p class='sso-note'>Get a new code on your TV and open the sign-in link again.</p>");
+    }
+
+    /// <summary>
     /// A minimal spinner page that immediately redirects to <paramref name="url"/>. Returned by
     /// the OIDC start endpoint instead of a bare 302, so the user gets a loading screen the moment
     /// they click the SSO button. Because the browser keeps the current document visible through
@@ -685,14 +725,7 @@ document.addEventListener('DOMContentLoaded', function () {
 <html><head>
 <meta name='viewport' content='width=device-width, initial-scale=1'>
 <meta http-equiv='refresh' content='0;url=" + htmlUrl + @"'>
-<style>
-  html, body { height: 100%; }
-  body {
-    margin: 0; background: #101010; color: #d1cfce;
-    font-family: Noto Sans, Noto Sans HK, Noto Sans JP, Noto Sans KR, Noto Sans SC, Noto Sans TC, sans-serif;
-    display: flex; align-items: center; justify-content: center; min-height: 100vh; text-align: center;
-  }
-  .sso-spinner {
+<style>" + PageCss + @"  .sso-spinner {
     width: 48px; height: 48px; margin: 0 auto 1.25em;
     border: 4px solid rgba(255, 255, 255, 0.15); border-top-color: #00a4dc;
     border-radius: 50%; animation: sso-spin 0.9s linear infinite;
@@ -704,5 +737,36 @@ document.addEventListener('DOMContentLoaded', function () {
 <div><div class='sso-spinner'></div><p>Signing in…</p></div>
 <script>window.location.replace(" + jsUrl + @");</script>
 </body></html>";
+    }
+
+    private static string ToPunycodeBase(string baseUrl)
+    {
+        var protocolSeparatorIndex = baseUrl.IndexOf("//", StringComparison.Ordinal);
+        var protocol = baseUrl.Substring(0, protocolSeparatorIndex + 2);
+        var domain = baseUrl.Substring(protocolSeparatorIndex + 2);
+        return protocol + new IdnMapping().GetAscii(domain);
+    }
+
+    private static string QuickConnectPage(string body)
+    {
+        return @"<!DOCTYPE html>
+<html><head>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>Quick Connect</title>
+<style>" + PageCss + @"  main { padding: 1.5em; max-width: 24em; }
+  p { margin: 0 0 1em; font-size: 1.05rem; }
+  input[name=code] {
+    box-sizing: border-box; width: 100%; padding: 0.6em; margin-bottom: 1em;
+    font-size: 1.6rem; letter-spacing: 0.3em; text-align: center;
+    background: #202020; color: #fff; border: 1px solid #444; border-radius: 4px;
+  }
+  button {
+    width: 100%; padding: 0.8em; font-size: 1.05rem;
+    background: #00a4dc; color: #fff; border: 0; border-radius: 4px;
+  }
+  .sso-error { color: #ff6b6b; }
+  .sso-note { opacity: 0.7; font-size: 0.9rem; margin-top: 1em; }
+</style>
+</head><body><main>" + body + @"</main></body></html>";
     }
 }

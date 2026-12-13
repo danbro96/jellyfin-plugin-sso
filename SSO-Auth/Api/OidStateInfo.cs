@@ -33,6 +33,11 @@ public sealed class OidStateInfo
     public required bool IsLinking { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the flow signs in a Quick Connect device rather than this browser.
+    /// </summary>
+    public required bool IsQuickConnect { get; set; }
+
+    /// <summary>
     /// Gets or sets the resolved provider username, if the flow has progressed that far.
     /// </summary>
     public required string Username { get; set; }

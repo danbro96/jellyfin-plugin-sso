@@ -22,7 +22,7 @@
 </a>
 </p>
 
-> **Fork notice.** This is a community fork of the archived [`9p4/jellyfin-plugin-sso`](https://github.com/9p4/jellyfin-plugin-sso), maintained by [@danbro96](https://github.com/danbro96). It adds a fix for the **native Jellyfin app (Android) login hang**: the device id is resolved via the `NativeShell` bridge and credentials are written without the hidden-iframe busy-wait, and callback errors are surfaced instead of hanging silently. All other functionality matches upstream. Install via this repo's plugin manifest — see [Releases](https://github.com/danbro96/jellyfin-plugin-sso/releases). Full credit for the plugin goes to the original authors.
+> **Fork notice.** This is a community fork of the archived [`9p4/jellyfin-plugin-sso`](https://github.com/9p4/jellyfin-plugin-sso), maintained by [@danbro96](https://github.com/danbro96). It adds a fix for the **native Jellyfin app (Android) login hang**: the device id is resolved via the `NativeShell` bridge and credentials are written without the hidden-iframe busy-wait, and callback errors are surfaced instead of hanging silently. It also signs in TVs and other [Quick Connect clients](#android-tv-and-other-quick-connect-clients) from the OpenID flow. Install via this repo's plugin manifest — see [Releases](https://github.com/danbro96/jellyfin-plugin-sso/releases). Full credit for the plugin goes to the original authors.
 
 This plugin allows users to sign in through an SSO provider (such as Google, Microsoft, or your own provider). This enables one-click signin.
 
@@ -111,6 +111,26 @@ a.raised.emby-button {
 
 For more information, refer to [issue #16](https://github.com/9p4/jellyfin-plugin-sso/issues/16).
 
+### Android TV and other Quick Connect clients
+
+Native TV apps cannot open the provider's sign-in page. Sign them in from a phone instead (OpenID providers only):
+
+1. Enable Quick Connect under Dashboard → General.
+2. On the TV, choose Quick Connect. It shows a code.
+3. On a phone, open `https://jellyfin.example.com/sso/OID/start/PROVIDER_NAME?quickConnect=true` and sign in.
+4. Enter the TV's code. The TV signs in as your SSO user, with the same roles and folders as a web sign-in.
+
+The sign-in must finish within 5 minutes, in the browser that started it. A wrong code can be retried twice. To sign a TV out, remove it under Dashboard → Devices.
+
+To offer this on the login page, add a second form to the "Login disclaimer":
+
+```html
+<form action="https://jellyfin.example.com/sso/OID/start/PROVIDER_NAME">
+  <input type="hidden" name="quickConnect" value="true" />
+  <button class="raised block emby-button">Sign in a TV with SSO</button>
+</form>
+```
+
 ### SAML
 
 Example for adding a SAML configuration with the API using [curl](https://curl.se/):
@@ -193,7 +213,8 @@ These all require authorization. Append an API key to the end of the request: `c
 #### Flow
 
 - GET `OID/redirect/PROVIDER_NAME`: This is the OpenID callback path. This will return HTML and JavaScript for the client to login with a given provider name.
-- GET `OID/start/PROVIDER_NAME`: This is the OpenID initiator: it will begin the authorization flow for OpenID with a given provider name.
+- GET `OID/start/PROVIDER_NAME`: This is the OpenID initiator: it will begin the authorization flow for OpenID with a given provider name. Add `?quickConnect=true` to sign in a Quick Connect device instead of this browser: the callback then returns a form asking for the device's code.
+- POST `OID/QuickConnect/PROVIDER_NAME`: Posted by that form (form-encoded `state` and `code`). Authorizes the Quick Connect request with that code for the signed-in user.
 - POST `OID/Auth/PROVIDER_NAME`: This is the OpenID client-side API: the HTML and JavaScript client will call this endpoint to receive Jellyfin credentials for a given provider name. Post format is in JSON with the following keys:
   - `deviceId`: string. Device ID.
   - `deviceName`: string. Device name.
@@ -253,7 +274,7 @@ There is also no logout callback. Logging out of Jellyfin will log you out of Je
 
 ~~This only supports Jellyfin on its own domain (for now). This is because I'm using string concatenation for generating some URLs. A PR is welcome to patch this.~~ Fixed in [PR #1](https://github.com/9p4/jellyfin-plugin-sso/pull/1).
 
-**This only works on the web UI**. ~~The user must open the Jellyfin web UI BEFORE using the SSO program to populate some values in the localStorage.~~ Fixed by implementing a comment by [Pfuenzle](https://github.com/Pfuenzle) in [Issue #5](https://github.com/9p4/jellyfin-plugin-sso/issues/5#issuecomment-1041864820).
+**The sign-in itself only runs in the web UI**; sign in native apps such as Android TV with [Quick Connect](#android-tv-and-other-quick-connect-clients). ~~The user must open the Jellyfin web UI BEFORE using the SSO program to populate some values in the localStorage.~~ Fixed by implementing a comment by [Pfuenzle](https://github.com/Pfuenzle) in [Issue #5](https://github.com/9p4/jellyfin-plugin-sso/issues/5#issuecomment-1041864820).
 
 # Contributing
 

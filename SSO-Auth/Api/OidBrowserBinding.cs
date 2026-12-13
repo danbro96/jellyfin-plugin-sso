@@ -19,7 +19,7 @@ public static class OidBrowserBinding
     /// <returns>The cookie name.</returns>
     public static string CookieName(string state)
     {
-        return CookiePrefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(state)), 0, 8).ToLowerInvariant();
+        return CookiePrefix + Hash(state)[..16].ToLowerInvariant();
     }
 
     /// <summary>

@@ -14,11 +14,13 @@ using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.SSO_Auth.Config;
 using Jellyfin.Plugin.SSO_Auth.Helpers;
 using MediaBrowser.Common.Api;
+using MediaBrowser.Common.Extensions;
 using MediaBrowser.Controller.Authentication;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Net;
 using MediaBrowser.Controller.Providers;
+using MediaBrowser.Controller.QuickConnect;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Cryptography;
 using Microsoft.AspNetCore.Authorization;
@@ -44,6 +46,7 @@ public class SSOController : ControllerBase
     private readonly IProviderManager _providerManager;
     private readonly IServerConfigurationManager _serverConfigurationManager;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IQuickConnect _quickConnect;
     private static readonly OidStateStore StateManager = OidStateStore.Instance;
 
     /// <summary>
@@ -58,6 +61,7 @@ public class SSOController : ControllerBase
     /// <param name="providerManager">Instance of the <see cref="IProviderManager"/> interface.</param>
     /// <param name="httpClientFactory">Instance of the <see cref="IHttpClientFactory"/> interface.</param>
     /// <param name="serverConfigurationManager">Instance of the <see cref="IServerConfigurationManager"/> interface.</param>
+    /// <param name="quickConnect">Instance of the <see cref="IQuickConnect"/> interface.</param>
     public SSOController(
         ILogger<SSOController> logger,
         ILoggerFactory loggerFactory,
@@ -67,7 +71,8 @@ public class SSOController : ControllerBase
         ICryptoProvider cryptoProvider,
         IProviderManager providerManager,
         IHttpClientFactory httpClientFactory,
-        IServerConfigurationManager serverConfigurationManager)
+        IServerConfigurationManager serverConfigurationManager,
+        IQuickConnect quickConnect)
     {
         _sessionManager = sessionManager;
         _userManager = userManager;
@@ -78,6 +83,7 @@ public class SSOController : ControllerBase
         _providerManager = providerManager;
         _serverConfigurationManager = serverConfigurationManager;
         _httpClientFactory = httpClientFactory;
+        _quickConnect = quickConnect;
         _logger.LogInformation("SSO Controller initialized");
     }
 
@@ -117,11 +123,17 @@ public class SSOController : ControllerBase
                 return BadRequest("Invalid or expired state");
             }
 
-            var startedInThisBrowser = OidBrowserBinding.Verify(Request, state, timedState.BrowserBindingHash);
-            OidBrowserBinding.Clear(Response, state, BindingCookiePath(), IsHttps(GetRequestBase(config.SchemeOverride, config.PortOverride)));
-            if (!startedInThisBrowser)
+            if (!OidBrowserBinding.Verify(Request, state, timedState.BrowserBindingHash))
             {
                 return BadRequest("This sign-in was started in a different browser. Start again.");
+            }
+
+            var requestBase = GetRequestBase(config.SchemeOverride, config.PortOverride);
+
+            // A Quick Connect flow keeps the cookie: the code submission checks it again.
+            if (!timedState.IsQuickConnect)
+            {
+                OidBrowserBinding.Clear(Response, state, BindingCookiePath(), IsHttps(requestBase));
             }
 
             var scopes = config.OidScopes ?? Array.Empty<string>();
@@ -131,7 +143,7 @@ public class SSOController : ControllerBase
                 ClientId = config.OidClientId?.Trim(),
                 ClientSecret = config.OidSecret?.Trim(),
                 // Must match the redirect_uri sent at authorization time, which is the path the IDP called back on.
-                RedirectUri = GetRequestBase(config.SchemeOverride, config.PortOverride) + $"/sso/OID/{(Request.Path.Value.Contains("/redirect/", StringComparison.InvariantCultureIgnoreCase) ? "redirect" : "r")}/" + provider,
+                RedirectUri = requestBase + $"/sso/OID/{(Request.Path.Value.Contains("/redirect/", StringComparison.InvariantCultureIgnoreCase) ? "redirect" : "r")}/" + provider,
                 Scope = string.Join(" ", scopes.Prepend("openid profile")),
                 DisablePushedAuthorization = config.DisablePushedAuthorization,
                 LoggerFactory = _loggerFactory,
@@ -198,8 +210,13 @@ public class SSOController : ControllerBase
 
             if (timedState.Valid)
             {
+                if (timedState.IsQuickConnect)
+                {
+                    return SecureHtml(WebResponse.QuickConnectForm(requestBase, provider, state, timedState.Username));
+                }
+
                 _logger.LogInformation($"Is request linking: {isLinking}");
-                return Content(WebResponse.Generator(data: state, provider: provider, baseUrl: GetRequestBase(config.SchemeOverride, config.PortOverride), mode: "OID", isLinking: isLinking), MediaTypeNames.Text.Html);
+                return Content(WebResponse.Generator(data: state, provider: provider, baseUrl: requestBase, mode: "OID", isLinking: isLinking), MediaTypeNames.Text.Html);
             }
             else if (string.IsNullOrWhiteSpace(timedState.Username))
             {
@@ -232,10 +249,11 @@ public class SSOController : ControllerBase
     /// </summary>
     /// <param name="provider">The name of the provider.</param>
     /// <param name="isLinking">Whether or not this request is to link accounts (Rather than authenticate).</param>
+    /// <param name="quickConnect">Whether this request signs in a Quick Connect device rather than this browser.</param>
     /// <returns>An asynchronous result for the authentication.</returns>
     [HttpGet("OID/p/{provider}")]
     [HttpGet("OID/start/{provider}")]
-    public async Task<ActionResult> OidChallenge(string provider, [FromQuery] bool isLinking = false)
+    public async Task<ActionResult> OidChallenge(string provider, [FromQuery] bool isLinking = false, [FromQuery] bool quickConnect = false)
     {
         StateManager.RemoveExpired();
         OidConfig config;
@@ -250,6 +268,16 @@ public class SSOController : ControllerBase
 
         if (config.Enabled)
         {
+            if (quickConnect && isLinking)
+            {
+                return BadRequest("Quick Connect cannot be combined with account linking");
+            }
+
+            if (quickConnect && !_quickConnect.IsEnabled)
+            {
+                return ReturnError(StatusCodes.Status400BadRequest, "Quick Connect is disabled on this server.");
+            }
+
             bool newPath = isLinking
                 ? config.NewPath
                 : Request.Path.Value.Contains("/start/", StringComparison.InvariantCultureIgnoreCase);
@@ -294,6 +322,7 @@ public class SSOController : ControllerBase
 
             // Track whether this is a linking request or not.
             timedState.IsLinking = isLinking;
+            timedState.IsQuickConnect = quickConnect;
             timedState.BrowserBindingHash = OidBrowserBinding.Issue(Response, state.State, BindingCookiePath(), IsHttps(redirectUri), StateManager.Lifetime);
             StateManager.Add(timedState);
 
@@ -401,25 +430,66 @@ public class SSOController : ControllerBase
             var timedState = StateManager.Redeem(response.Data, provider);
             if (timedState != null)
             {
-                Guid userId = await CreateCanonicalLinkAndUserIfNotExist("oid", provider, timedState.Username);
-
-                var authenticationResult = await Authenticate(
-                    userId,
-                    timedState.Admin,
-                    config.EnableAuthorization,
-                    config.EnableAllFolders,
-                    timedState.Folders.ToArray(),
-                    timedState.EnableLiveTv,
-                    timedState.EnableLiveTvManagement,
-                    response,
-                    config.DefaultProvider?.Trim(),
-                    timedState.AvatarURL)
-                    .ConfigureAwait(false);
-                return Ok(authenticationResult);
+                var user = await ProvisionOidUserAsync(provider, config, timedState).ConfigureAwait(false);
+                return Ok(await Authenticate(user, response).ConfigureAwait(false));
             }
         }
 
         return Problem("Something went wrong");
+    }
+
+    /// <summary>
+    /// Signs in the Quick Connect device showing the given code as the user who completed the flow.
+    /// </summary>
+    /// <param name="provider">Name of provider the flow belongs to.</param>
+    /// <param name="state">The state value of the flow.</param>
+    /// <param name="code">The code the device shows.</param>
+    /// <returns>A webpage confirming the sign-in, or asking for the code again.</returns>
+    [HttpPost("OID/QuickConnect/{provider}")]
+    [Consumes("application/x-www-form-urlencoded")]
+    public async Task<ActionResult> OidQuickConnect(string provider, [FromForm] string state, [FromForm] string code)
+    {
+        OidConfig config;
+        try
+        {
+            config = SSOPlugin.Instance.Configuration.OidConfigs[provider];
+        }
+        catch (KeyNotFoundException)
+        {
+            return BadRequest("No matching provider found");
+        }
+
+        var timedState = config.Enabled ? StateManager.GetQuickConnect(state, provider) : null;
+        if (timedState == null || !OidBrowserBinding.Verify(Request, state, timedState.BrowserBindingHash))
+        {
+            return SecureHtml(WebResponse.QuickConnectExpired());
+        }
+
+        var requestBase = GetRequestBase(config.SchemeOverride, config.PortOverride);
+        var normalizedCode = string.Concat((code ?? string.Empty).Where(c => !char.IsWhiteSpace(c)));
+        if (normalizedCode.Length == 0 || !normalizedCode.All(char.IsAsciiDigit))
+        {
+            return RejectCode("Enter the digits shown on your TV.");
+        }
+
+        timedState.QuickConnectUserId ??= (await ProvisionOidUserAsync(provider, config, timedState).ConfigureAwait(false)).Id;
+        if (!await TryAuthorizeQuickConnect(timedState.QuickConnectUserId.Value, normalizedCode).ConfigureAwait(false))
+        {
+            return RejectCode("That code was not accepted. Check the code on your TV and try again.");
+        }
+
+        StateManager.Remove(state);
+        return EndFlow(WebResponse.QuickConnectDone(timedState.Username));
+
+        ActionResult RejectCode(string error) => StateManager.RecordQuickConnectFailure(state)
+            ? SecureHtml(WebResponse.QuickConnectForm(requestBase, provider, state, timedState.Username, error))
+            : EndFlow(WebResponse.QuickConnectExpired());
+
+        ActionResult EndFlow(string html)
+        {
+            OidBrowserBinding.Clear(Response, state, BindingCookiePath(), IsHttps(requestBase));
+            return SecureHtml(html);
+        }
     }
 
     /// <summary>
@@ -690,7 +760,7 @@ public class SSOController : ControllerBase
 
             Guid userId = await CreateCanonicalLinkAndUserIfNotExist("saml", provider, samlResponse.GetNameID());
 
-            var authenticationResult = await Authenticate(
+            var user = await ApplyUserPolicyAsync(
                 userId,
                 isAdmin,
                 config.EnableAuthorization,
@@ -698,11 +768,10 @@ public class SSOController : ControllerBase
                 folders.ToArray(),
                 liveTv,
                 liveTvManagement,
-                response,
                 config.DefaultProvider?.Trim(),
                 null)
                 .ConfigureAwait(false);
-            return Ok(authenticationResult);
+            return Ok(await Authenticate(user, response).ConfigureAwait(false));
         }
 
         return Problem("Something went wrong");
@@ -1053,17 +1122,51 @@ public class SSOController : ControllerBase
     /// <summary>
     /// Authenticates the user with the given information.
     /// </summary>
-    /// <param name="userId">The user id of the user to authenticate.</param>
+    /// <param name="user">The user to authenticate.</param>
+    /// <param name="authResponse">The client information to authenticate the user with.</param>
+    private async Task<AuthenticationResult> Authenticate(User user, AuthResponse authResponse)
+    {
+        var authRequest = new AuthenticationRequest();
+        authRequest.UserId = user.Id;
+        authRequest.Username = user.Username;
+        authRequest.App = authResponse.AppName;
+        authRequest.AppVersion = authResponse.AppVersion;
+        authRequest.DeviceId = authResponse.DeviceID;
+        authRequest.DeviceName = authResponse.DeviceName;
+        _logger.LogInformation("Auth request created...");
+
+        return await _sessionManager.AuthenticateDirect(authRequest).ConfigureAwait(false);
+    }
+
+    private async Task<User> ProvisionOidUserAsync(string provider, OidConfig config, TimedAuthorizeState state)
+    {
+        Guid userId = await CreateCanonicalLinkAndUserIfNotExist("oid", provider, state.Username);
+        return await ApplyUserPolicyAsync(
+            userId,
+            state.Admin,
+            config.EnableAuthorization,
+            config.EnableAllFolders,
+            state.Folders.ToArray(),
+            state.EnableLiveTv,
+            state.EnableLiveTvManagement,
+            config.DefaultProvider?.Trim(),
+            state.AvatarURL).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Applies the provider's permissions, avatar and default login provider to a user.
+    /// </summary>
+    /// <param name="userId">The user id of the user to update.</param>
     /// <param name="isAdmin">Determines whether this user is an administrator.</param>
     /// <param name="enableAuthorization">Determines whether RBAC is used for this user.</param>
     /// <param name="enableAllFolders">Determines whether all folders are enabled.</param>
     /// <param name="enabledFolders">Determines which folders should be enabled for this client.</param>
     /// <param name="enableLiveTv">Determines whether live TV access is allowed for this user.</param>
     /// <param name="enableLiveTvAdmin">Determines whether live TV can be managed by this user.</param>
-    /// <param name="authResponse">The client information to authenticate the user with.</param>
     /// <param name="defaultProvider">The default provider of the user to be set after logging in.</param>
     /// <param name="avatarUrl">The new avatar url for the user.</param>
-    private async Task<AuthenticationResult> Authenticate(Guid userId, bool isAdmin, bool enableAuthorization, bool enableAllFolders, string[] enabledFolders, bool enableLiveTv, bool enableLiveTvAdmin, AuthResponse authResponse, string defaultProvider, string avatarUrl)
+    /// <returns>The updated user.</returns>
+    private async Task<User> ApplyUserPolicyAsync(Guid userId, bool isAdmin, bool enableAuthorization, bool enableAllFolders, string[] enabledFolders, bool enableLiveTv, bool enableLiveTvAdmin, string defaultProvider, string avatarUrl)
     {
         User user = _userManager.GetUserById(userId);
         if (enableAuthorization)
@@ -1127,25 +1230,14 @@ public class SSOController : ControllerBase
 
         user.SetPermission(PermissionKind.EnableLiveTvAccess, enableLiveTv);
         user.SetPermission(PermissionKind.EnableLiveTvManagement, enableLiveTvAdmin);
-
-        await _userManager.UpdateUserAsync(user).ConfigureAwait(false);
-
-        var authRequest = new AuthenticationRequest();
-        authRequest.UserId = user.Id;
-        authRequest.Username = user.Username;
-        authRequest.App = authResponse.AppName;
-        authRequest.AppVersion = authResponse.AppVersion;
-        authRequest.DeviceId = authResponse.DeviceID;
-        authRequest.DeviceName = authResponse.DeviceName;
-        _logger.LogInformation("Auth request created...");
         if (!string.IsNullOrEmpty(defaultProvider))
         {
             user.AuthenticationProviderId = defaultProvider;
-            await _userManager.UpdateUserAsync(user).ConfigureAwait(false);
             _logger.LogInformation("Set default login provider to " + defaultProvider);
         }
 
-        return await _sessionManager.AuthenticateDirect(authRequest).ConfigureAwait(false);
+        await _userManager.UpdateUserAsync(user).ConfigureAwait(false);
+        return user;
     }
 
     /// <summary>
@@ -1189,6 +1281,27 @@ public class SSOController : ControllerBase
             Port = requestPort,
             Path = Request.PathBase
         }.ToString().TrimEnd('/');
+    }
+
+    private async Task<bool> TryAuthorizeQuickConnect(Guid userId, string code)
+    {
+        try
+        {
+            return await _quickConnect.AuthorizeRequest(userId, code).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is ResourceNotFoundException or InvalidOperationException or AuthenticationException)
+        {
+            _logger.LogInformation("Quick Connect code rejected: {Reason}", e.Message);
+            return false;
+        }
+    }
+
+    private ContentResult SecureHtml(string html)
+    {
+        Response.Headers.XFrameOptions = "DENY";
+        Response.Headers.ContentSecurityPolicy = "frame-ancestors 'none'";
+        Response.Headers.CacheControl = "no-store";
+        return Content(html, MediaTypeNames.Text.Html);
     }
 
     private static bool IsHttps(string url)
@@ -1326,4 +1439,19 @@ public class TimedAuthorizeState
     /// Gets or sets the hash of the cookie binding this flow to the browser that started it.
     /// </summary>
     public string BrowserBindingHash { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the flow signs in a Quick Connect device rather than this browser.
+    /// </summary>
+    public bool IsQuickConnect { get; set; }
+
+    /// <summary>
+    /// Gets or sets the user provisioned by the first Quick Connect code submission, so retries skip it.
+    /// </summary>
+    public Guid? QuickConnectUserId { get; set; }
+
+    /// <summary>
+    /// Gets or sets how many Quick Connect codes were rejected for this flow.
+    /// </summary>
+    public int QuickConnectFailures { get; set; }
 }
