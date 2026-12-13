@@ -498,14 +498,30 @@ async function getServerInfo(baseUrl) {
     return null;
 }
 
+function responseMessage(text) {
+    try {
+        var body = JSON.parse(text);
+        if (typeof body === 'string') return body;
+        if (body) return body['detail'] || body['title'] || '';
+    } catch (e) {}
+    return text || '';
+}
+
 async function link(request) {
     const jfCredentialsString = localStorage.getItem(""jellyfin_credentials"");
 
     if (jfCredentialsString == null) return;
 
     const jfCredentials = JSON.parse(jfCredentialsString);
-    const jfUser = jfCredentials['Servers'][0]['UserId'];
-    const jfToken = jfCredentials['Servers'][0]['AccessToken'];
+    const servers = jfCredentials['Servers'] || [];
+    const info = await getServerInfo('" + punycodeBaseUrl + @"');
+    const server = (info && info['Id'])
+        ? servers.find(function (s) { return s && s['Id'] === info['Id']; })
+        : servers[0];
+    if (!server) return;
+
+    const jfUser = server['UserId'];
+    const jfToken = server['AccessToken'];
 
     if (jfUser == null) return;
     if (jfToken == null) return;
@@ -523,11 +539,11 @@ async function link(request) {
            `MediaBrowser Client=""${request.appName}"",Device=""${request.deviceName}"",DeviceId=""${request.deviceId}"",Version=""${request.appVersion}"",Token=""${jfToken}""`)
 
        xhr.onload = function(e) {
-         resolve(xhr.response);
+         resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, message: responseMessage(xhr.responseText) });
        };
        xhr.onerror = function (e) {
          console.log(e);
-         resolve(undefined);
+         resolve({ ok: false, status: 0, message: 'no response from the server' });
        };
        xhr.send(JSON.stringify(request));
     })
@@ -547,7 +563,25 @@ async function main() {
 
     var request = {deviceId, appName, appVersion, deviceName, data};
 
-    if (" + $"{isLinking}".ToLower() + @") await link(request);
+    if (" + $"{isLinking}".ToLower() + @") {
+        // The link redeems the flow, so a signed-in user goes back to their links instead of signing in again.
+        var linked = await link(request);
+        if (linked !== undefined) {
+            if (linked.ok) {
+                window.location.replace('" + punycodeBaseUrl + @"/SSOViews/linking');
+            } else {
+                var reason = document.createElement('p');
+                reason.textContent = 'Linking failed' + (linked.status ? ' (' + linked.status + ')' : '') + (linked.message ? ': ' + linked.message : '.');
+                var back = document.createElement('a');
+                back.href = '" + punycodeBaseUrl + @"/SSOViews/linking';
+                back.textContent = 'Back to linked accounts';
+                document.body.innerHTML = '';
+                document.body.appendChild(reason);
+                document.body.appendChild(back);
+            }
+            return;
+        }
+    }
 
     var url = '" + punycodeBaseUrl + "/sso/" + mode + "/Auth/" + provider + @"';
 

@@ -194,6 +194,16 @@ public class SSOController : ControllerBase
                 _logger.LogInformation($"Is request linking: {isLinking}");
                 return Content(WebResponse.Generator(data: state, provider: provider, baseUrl: GetRequestBase(config.SchemeOverride, config.PortOverride), mode: "OID", isLinking: isLinking), MediaTypeNames.Text.Html);
             }
+            else if (string.IsNullOrWhiteSpace(timedState.Username))
+            {
+                _logger.LogWarning(
+                    "OpenID provider {Provider} sent no usable {UsernameClaim} or sub claim: {@Claims}",
+                    provider,
+                    config.DefaultUsernameClaim?.Trim() ?? "preferred_username",
+                    result.User.Claims.Select(o => new { o.Type, o.Value }));
+
+                return ReturnError(StatusCodes.Status401Unauthorized, "Error logging in: the provider did not send a username.");
+            }
             else
             {
                 _logger.LogWarning(
@@ -228,7 +238,7 @@ public class SSOController : ControllerBase
         }
         catch (KeyNotFoundException)
         {
-            throw new ArgumentException("Provider does not exist");
+            return BadRequest("No matching provider found");
         }
 
         if (config.Enabled)
@@ -285,7 +295,7 @@ public class SSOController : ControllerBase
             return Content(WebResponse.LoadingRedirect(state.StartUrl), MediaTypeNames.Text.Html);
         }
 
-        throw new ArgumentException("Provider does not exist");
+        return BadRequest("No matching provider found");
     }
 
     /// <summary>
@@ -494,7 +504,7 @@ public class SSOController : ControllerBase
     /// <returns>A redirect to the SAML provider's auth page.</returns>
     [HttpGet("SAML/p/{provider}")]
     [HttpGet("SAML/start/{provider}")]
-    public RedirectResult SamlChallenge(string provider, [FromQuery] bool isLinking = false)
+    public ActionResult SamlChallenge(string provider, [FromQuery] bool isLinking = false)
     {
         SamlConfig config;
         try
@@ -503,7 +513,7 @@ public class SSOController : ControllerBase
         }
         catch (KeyNotFoundException)
         {
-            throw new ArgumentException("Provider does not exist");
+            return BadRequest("No matching provider found");
         }
 
         if (config.Enabled)
@@ -529,7 +539,7 @@ public class SSOController : ControllerBase
             return Redirect(request.GetRedirectUrl(config.SamlEndpoint.Trim(), relayState));
         }
 
-        throw new ArgumentException("Provider does not exist");
+        return BadRequest("No matching provider found");
     }
 
     /// <summary>
@@ -1082,7 +1092,6 @@ public class SSOController : ControllerBase
                     throw new Exception("Content type of avatar URL is not an image, got :  " + contentType);
                 }
 
-                var extension = contentType.Split("/").Last();
                 var stream = await avatarResponse.Content.ReadAsStreamAsync();
 
                 if (user != null)
@@ -1096,7 +1105,7 @@ public class SSOController : ControllerBase
                         await _userManager.ClearProfileImageAsync(user).ConfigureAwait(false);
                     }
 
-                    user.ProfileImage = new ImageInfo(Path.Combine(userDataPath, "profile" + extension));
+                    user.ProfileImage = new ImageInfo(Path.Combine(userDataPath, ProfileImageFileName(contentType)));
 
                     await _providerManager.SaveImage(stream, contentType, user.ProfileImage.Path)
                         .ConfigureAwait(false);
@@ -1129,6 +1138,17 @@ public class SSOController : ControllerBase
         }
 
         return await _sessionManager.AuthenticateDirect(authRequest).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Gets the file name for a user's profile image downloaded with the given content type.
+    /// </summary>
+    /// <param name="contentType">The Content-Type of the downloaded image.</param>
+    /// <returns>The file name, with the extension for the image type.</returns>
+    internal static string ProfileImageFileName(string contentType)
+    {
+        var mediaType = contentType.Split(';')[0].Trim();
+        return "profile" + (MediaBrowser.Model.Net.MimeTypes.ToExtension(mediaType) ?? "." + mediaType.Split('/').Last());
     }
 
     private string GetRequestBase(string schemeOverride = null, int? portOverride = null)

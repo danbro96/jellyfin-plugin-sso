@@ -35,6 +35,35 @@ public class WebResponseTests
     }
 
     [Fact]
+    public void Generator_Linking_ReturnsToLinksInsteadOfSigningInAgain()
+    {
+        var html = WebResponse.Generator("d", "p", "https://jf.example.com", "OID", isLinking: true);
+
+        Assert.Contains("window.location.replace('https://jf.example.com/SSOViews/linking')", html);
+        Assert.Contains("ok: xhr.status >= 200 && xhr.status < 300", html);
+    }
+
+    [Fact]
+    public void Generator_Linking_ShowsTheFailureReasonWithAWayBack()
+    {
+        var html = WebResponse.Generator("d", "p", "https://jf.example.com", "OID", isLinking: true);
+
+        Assert.Contains("message: responseMessage(xhr.responseText)", html);
+        Assert.Contains("reason.textContent = 'Linking failed'", html);
+        Assert.Contains("back.href = 'https://jf.example.com/SSOViews/linking'", html);
+    }
+
+    [Fact]
+    public void Generator_Linking_UsesTheCredentialsOfThisServer()
+    {
+        var html = WebResponse.Generator("d", "p", "https://jf.example.com", "OID", isLinking: true);
+
+        Assert.Contains("await getServerInfo('https://jf.example.com')", html);
+        Assert.Contains("s['Id'] === info['Id']", html);
+        Assert.DoesNotContain("jfCredentials['Servers'][0]", html);
+    }
+
+    [Fact]
     public void Generator_ConvertsUnicodeHostToPunycode()
     {
         var html = WebResponse.Generator("d", "p", "https://exämple.com", "OID");

@@ -97,8 +97,8 @@ public static class OidcRoleResolver
             }
         }
 
-        // If the preferred-username claim didn't grant access, fall back to the "sub" claim.
-        if (!result.Valid)
+        // A missing or blank username claim falls back to "sub", which OIDC requires, even when a role already granted access.
+        if (string.IsNullOrWhiteSpace(result.Username))
         {
             foreach (var claim in claimList)
             {
@@ -111,6 +111,11 @@ public static class OidcRoleResolver
                     }
                 }
             }
+        }
+
+        if (string.IsNullOrWhiteSpace(result.Username))
+        {
+            result.Valid = false;
         }
 
         return result;
