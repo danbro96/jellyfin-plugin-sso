@@ -26,8 +26,6 @@
 
 This plugin allows users to sign in through an SSO provider (such as Google, Microsoft, or your own provider). This enables one-click sign-in.
 
-https://user-images.githubusercontent.com/17993169/149681516-f93b43f5-fa5c-4c1f-a909-e5414878a864.mp4
-
 Existing users may link new SSO accounts, or remove existing links using self-service at `/SSOViews/linking`.
 
 ## Current State
