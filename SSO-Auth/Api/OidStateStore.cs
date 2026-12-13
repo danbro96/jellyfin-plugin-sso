@@ -32,6 +32,11 @@ public sealed class OidStateStore
     public static OidStateStore Instance { get; } = new OidStateStore(TimeSpan.FromMinutes(1), () => DateTime.UtcNow);
 
     /// <summary>
+    /// Gets how long a state remains redeemable.
+    /// </summary>
+    public TimeSpan Lifetime => _lifetime;
+
+    /// <summary>
     /// Adds a state, replacing any existing entry with the same key.
     /// </summary>
     /// <param name="state">The state to track.</param>

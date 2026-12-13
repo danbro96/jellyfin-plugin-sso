@@ -117,6 +117,13 @@ public class SSOController : ControllerBase
                 return BadRequest("Invalid or expired state");
             }
 
+            var startedInThisBrowser = OidBrowserBinding.Verify(Request, state, timedState.BrowserBindingHash);
+            OidBrowserBinding.Clear(Response, state, BindingCookiePath(), IsHttps(GetRequestBase(config.SchemeOverride, config.PortOverride)));
+            if (!startedInThisBrowser)
+            {
+                return BadRequest("This sign-in was started in a different browser. Start again.");
+            }
+
             var scopes = config.OidScopes ?? Array.Empty<string>();
             var options = new OidcClientOptions
             {
@@ -287,6 +294,7 @@ public class SSOController : ControllerBase
 
             // Track whether this is a linking request or not.
             timedState.IsLinking = isLinking;
+            timedState.BrowserBindingHash = OidBrowserBinding.Issue(Response, state.State, BindingCookiePath(), IsHttps(redirectUri), StateManager.Lifetime);
             StateManager.Add(timedState);
 
             // Serve a loading page that redirects to the provider instead of a bare 302, so the
@@ -1183,6 +1191,16 @@ public class SSOController : ControllerBase
         }.ToString().TrimEnd('/');
     }
 
+    private static bool IsHttps(string url)
+    {
+        return url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string BindingCookiePath()
+    {
+        return Request.PathBase.Add(new PathString("/sso/OID")).Value;
+    }
+
     private ContentResult ReturnError(int code, string message)
     {
         var errorResult = new ContentResult();
@@ -1303,4 +1321,9 @@ public class TimedAuthorizeState
     /// Gets or sets the user avatar url.
     /// </summary>
     public string AvatarURL { get; set; }
+
+    /// <summary>
+    /// Gets or sets the hash of the cookie binding this flow to the browser that started it.
+    /// </summary>
+    public string BrowserBindingHash { get; set; }
 }
