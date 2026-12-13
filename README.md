@@ -73,15 +73,6 @@ If you are migrating from upstream, remove the old `9p4` repository first. The f
 
 See [Contributing](#contributing) for instructions on how to build from source.
 
-## Roadmap
-
-- [x] Admin page
-- [x] Automated tests
-- [x] Add role/claims support
-- [x] Use canonical usernames instead of preferred usernames
-- [x] Add user self-service
-- [ ] Finalize RBAC access for all user properties
-
 ## Examples
 
 ### Creating A Login Button On The Main Page
