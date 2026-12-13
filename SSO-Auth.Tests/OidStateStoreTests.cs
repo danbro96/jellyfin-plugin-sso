@@ -142,7 +142,7 @@ public class OidStateStoreTests
             {
                 store.Add(NewState("state-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture), "authentik"));
             }
-        });
+        }, TestContext.Current.CancellationToken);
 
         var sweeps = Task.Run(() =>
         {
@@ -151,7 +151,7 @@ public class OidStateStoreTests
                 store.RemoveExpired();
                 store.List();
             }
-        });
+        }, TestContext.Current.CancellationToken);
 
         await Task.WhenAll(adds, sweeps);
 
