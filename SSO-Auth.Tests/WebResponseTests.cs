@@ -35,6 +35,15 @@ public class WebResponseTests
     }
 
     [Fact]
+    public void Generator_Linking_ReturnsToLinksInsteadOfSigningInAgain()
+    {
+        var html = WebResponse.Generator("d", "p", "https://jf.example.com", "OID", isLinking: true);
+
+        Assert.Contains("window.location.replace('https://jf.example.com/SSOViews/linking')", html);
+        Assert.Contains("resolve(xhr.status >= 200 && xhr.status < 300)", html);
+    }
+
+    [Fact]
     public void Generator_ConvertsUnicodeHostToPunycode()
     {
         var html = WebResponse.Generator("d", "p", "https://exämple.com", "OID");

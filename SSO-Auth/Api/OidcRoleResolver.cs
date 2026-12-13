@@ -113,6 +113,11 @@ public static class OidcRoleResolver
             }
         }
 
+        if (string.IsNullOrEmpty(result.Username))
+        {
+            result.Valid = false;
+        }
+
         return result;
     }
 

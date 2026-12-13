@@ -523,11 +523,11 @@ async function link(request) {
            `MediaBrowser Client=""${request.appName}"",Device=""${request.deviceName}"",DeviceId=""${request.deviceId}"",Version=""${request.appVersion}"",Token=""${jfToken}""`)
 
        xhr.onload = function(e) {
-         resolve(xhr.response);
+         resolve(xhr.status >= 200 && xhr.status < 300);
        };
        xhr.onerror = function (e) {
          console.log(e);
-         resolve(undefined);
+         resolve(false);
        };
        xhr.send(JSON.stringify(request));
     })
@@ -547,7 +547,18 @@ async function main() {
 
     var request = {deviceId, appName, appVersion, deviceName, data};
 
-    if (" + $"{isLinking}".ToLower() + @") await link(request);
+    if (" + $"{isLinking}".ToLower() + @") {
+        // The link redeems the flow, so a signed-in user goes back to their links instead of signing in again.
+        var linked = await link(request);
+        if (linked !== undefined) {
+            if (linked) {
+                window.location.replace('" + punycodeBaseUrl + @"/SSOViews/linking');
+            } else {
+                document.body.innerHTML = '<p>Linking failed. Please try again.</p>';
+            }
+            return;
+        }
+    }
 
     var url = '" + punycodeBaseUrl + "/sso/" + mode + "/Auth/" + provider + @"';
 

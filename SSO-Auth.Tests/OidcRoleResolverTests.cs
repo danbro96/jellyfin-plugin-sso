@@ -81,6 +81,23 @@ public class OidcRoleResolverTests
     }
 
     [Fact]
+    public void RolesConfigured_MatchingRoleWithoutUsername_DeniesAccess()
+    {
+        var config = new OidConfig
+        {
+            Roles = new[] { "jellyfin-user" },
+            RoleClaim = "roles",
+            DefaultUsernameClaim = "nickname",
+        };
+        var result = OidcRoleResolver.Resolve(
+            Claims(("preferred_username", "dave"), ("roles", "jellyfin-user")),
+            config);
+
+        Assert.False(result.Valid);
+        Assert.Null(result.Username);
+    }
+
+    [Fact]
     public void RolesConfigured_NonMatchingRole_DeniesAccess()
     {
         var config = new OidConfig
